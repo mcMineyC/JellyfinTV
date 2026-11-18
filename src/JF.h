@@ -64,7 +64,9 @@ NSString *JFDuration(double seconds);        // "1h 52m"
 NSString *JFClock(double seconds);           // "1:02:03"
 double JFProgress(NSDictionary *item);       // 0..1 played fraction
 BOOL JFPlayed(NSDictionary *item);
-BOOL JFIsPlayable(NSDictionary *item);
+BOOL JFIsPlayable(NSDictionary *item);       // video
+BOOL JFIsMusic(NSDictionary *item);          // album, artist, song, genre or audio playlist
+NSString *JFArtists(NSDictionary *item);     // "Artist A, Artist B"
 NSURL *JFImageURL(NSDictionary *item, JFTileStyle style, CGFloat width);
 NSURL *JFBackdropURL(NSDictionary *item);
 
@@ -85,6 +87,7 @@ typedef NS_ENUM(NSInteger, JFKey) {
 - (void)jfAppear:(BOOL)first;                         // pushed (first) or exhumed
 - (void)jfDisappear:(BOOL)final;                      // buried, or popped (final)
 - (BOOL)jfKey:(JFKey)key repeat:(BOOL)isRepeat;       // return YES if handled
+- (void)jfKeyUp:(JFKey)key;                           // button released
 - (void)jfText:(NSString *)text;                      // typed on a keyboard / Remote app
 - (BOOL)jfWantsRepeat:(JFKey)key;
 - (void)jfPush:(BRController *)screen;
@@ -94,6 +97,9 @@ typedef NS_ENUM(NSInteger, JFKey) {
 - (void)jfToast:(NSString *)text;                     // transient
 - (BOOL)jfAlive;                                      // still on the stack
 @end
+
+// Shows a toast on whichever screen comes back into view next (e.g. after the player closes).
+void JFToastNext(NSString *text);
 
 @interface JFTile : UIView
 + (CGSize)sizeForStyle:(JFTileStyle)style;
@@ -109,12 +115,61 @@ typedef NS_ENUM(NSInteger, JFKey) {
 @interface JFGrid : JFScreen
 - (instancetype)initWithTitle:(NSString *)title path:(NSString *)path params:(NSDictionary *)params;
 @property (nonatomic) BOOL jfSortable;
+@property (nonatomic) BOOL jfMusic;                   // music sort options, no "unwatched" filter
+@property (nonatomic) JFTileStyle jfTileStyle;        // poster (default) or square; set before pushing
+- (void)jfSortBy:(NSString *)sortBy order:(NSString *)order;
+@end
+
+// A reusable vertical list of text rows with a moving highlight.
+@interface JFRows : UIView
+@property (nonatomic) NSInteger jfIndex;
+- (void)jfSetTitles:(NSArray *)titles values:(NSArray *)values;
+- (void)jfMove:(NSInteger)index animated:(BOOL)animated;
+- (NSInteger)jfCount;
 @end
 
 // Rows on the right, artwork + description of the focused row on the left.
 @interface JFList : JFScreen
 - (instancetype)initWithParent:(NSDictionary *)parent;   // Series -> seasons, Season -> episodes
 @end
+
+// ---- music -------------------------------------------------------------------
+typedef NS_ENUM(NSInteger, JFRepeat) { JFRepeatOff, JFRepeatAll, JFRepeatOne };
+extern NSString *const JFMusicChanged;       // posted on track, queue or play-state changes
+
+// The music engine. It lives outside any screen so music keeps playing while
+// you browse; starting a video or leaving the app stops it.
+@interface JFMusic : NSObject
++ (JFMusic *)shared;
+@property (nonatomic, readonly) NSArray *queue;
+@property (nonatomic, readonly) NSInteger index;
+@property (nonatomic, readonly) NSDictionary *current;   // nil when stopped
+@property (nonatomic, readonly) BOOL active, paused, loading;
+@property (nonatomic) BOOL shuffle;
+@property (nonatomic) JFRepeat repeat;
+@property (nonatomic, readonly) double position, duration;
+@property (nonatomic, readonly, copy) NSString *error;   // why playback last stopped, if it failed
+// index -1 with shuffle starts at a random track.
+- (void)play:(NSArray *)items index:(NSInteger)index shuffle:(BOOL)shuffle;
+- (void)togglePause;
+- (void)next;
+- (void)previous;
+- (void)jumpTo:(NSInteger)index;
+- (void)seekTo:(double)seconds;
+- (void)stop;
+@end
+
+// Album or audio playlist: artwork on the left, Play / Shuffle and the tracks on the right.
+@interface JFTracks : JFScreen
+- (instancetype)initWithParent:(NSDictionary *)parent;
+@end
+
+@interface JFNowPlaying : JFScreen
+// items nil: just show what's playing.
+- (instancetype)initWithItems:(NSArray *)items index:(NSInteger)index shuffle:(BOOL)shuffle;
+@end
+
+JFScreen *JFMusicLibraryScreen(NSDictionary *library);
 
 @interface JFMenuItem : NSObject
 @property (nonatomic, copy) NSString *title, *value;
@@ -125,6 +180,7 @@ typedef NS_ENUM(NSInteger, JFKey) {
 @interface JFMenu : JFScreen
 - (instancetype)initWithTitle:(NSString *)title;
 @property (nonatomic, copy) NSString *jfFooter;
+@property (nonatomic) NSInteger jfFocus;                     // initial row; set before pushing
 @property (nonatomic, copy) NSArray *(^jfItemsBlock)(void);   // re-evaluated on every appear
 - (void)jfReload;
 @end
@@ -142,6 +198,15 @@ typedef NS_ENUM(NSInteger, JFKey) {
 - (instancetype)initWithItem:(NSDictionary *)item startSeconds:(double)start
                   audioIndex:(NSNumber *)audio subtitleIndex:(NSNumber *)subtitle;
 @end
+
+// The last video played, kept on disk so it survives backing out of the player
+// and leaving the app; Home shows it in the now-playing bar. Starting another
+// video or music replaces it, finishing the video or signing out clears it.
+// Keys: item, position, duration, audioIndex, subtitleIndex, bitrate.
+extern NSString *const JFVideoChanged;
+NSDictionary *JFLastVideo(void);              // nil if none (or another user's)
+void JFClearLastVideo(void);
+JFPlayer *JFResumeLastVideo(void);            // nil if none
 
 // ---- flows -------------------------------------------------------------------
 JFScreen *JFScreenForItem(NSDictionary *item);    // nil if unsupported

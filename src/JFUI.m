@@ -99,6 +99,10 @@ static char kJFImageURLKey;
 @end
 
 // ---- base screen -------------------------------------------------------------
+static NSString *gJFPendingToast;
+static NSTimeInterval gJFPendingToastAt;
+void JFToastNext(NSString *text) { gJFPendingToast = [text copy]; gJFPendingToastAt = [NSDate timeIntervalSinceReferenceDate]; }
+
 @implementation JFScreen {
     UIView *_jfRoot;
     CALayer *_jfHost;
@@ -164,6 +168,7 @@ static char kJFImageURLKey;
 - (void)jfAppear:(BOOL)first {}
 - (void)jfDisappear:(BOOL)final {}
 - (BOOL)jfKey:(JFKey)key repeat:(BOOL)isRepeat { return NO; }
+- (void)jfKeyUp:(JFKey)key {}
 - (void)jfText:(NSString *)text {}
 - (BOOL)jfWantsRepeat:(JFKey)key {
     return key == JFKeyUp || key == JFKeyDown || key == JFKeyLeft || key == JFKeyRight;
@@ -191,6 +196,8 @@ static char kJFImageURLKey;
 - (void)wasExhumed {
     [super wasExhumed];
     @try { [self jfAppear:NO]; } @catch (NSException *e) { JFLog(@"appear %@: %@", [self class], e); }
+    if (gJFPendingToast && [NSDate timeIntervalSinceReferenceDate] - gJFPendingToastAt < 10) [self jfToast:gJFPendingToast];
+    gJFPendingToast = nil;
 }
 
 - (void)wasBuried {
@@ -281,6 +288,7 @@ static JFKey JFKeyForAction(int action) {
 
         if (value != 1) {                       // key released
             if (key == _jfRepeatKey) [self jfStopRepeat];
+            [self jfKeyUp:key];
             // Swallow every release, Menu included: the Menu press already
             // popped a screen, and passing the release on to BackRow would pop
             // the screen underneath as well.
@@ -341,7 +349,7 @@ static JFKey JFKeyForAction(int action) {
     [_jfRoot bringSubviewToFront:_jfToastLabel];
     _jfToastLabel.alpha = 1;
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(jfHideToast) object:nil];
-    [self performSelector:@selector(jfHideToast) withObject:nil afterDelay:3.0];
+    [self performSelector:@selector(jfHideToast) withObject:nil afterDelay:text.length > 60 ? 6.0 : 3.0];
 }
 
 - (void)jfHideToast {
@@ -440,14 +448,16 @@ static JFKey JFKeyForAction(int action) {
     _placeholder.text = item ? JFStr(item[@"Name"]) : @"";
     [JFImages load:(item ? JFImageURL(item, _style, art.width) : nil) into:_image];
 
-    double p = item ? JFProgress(item) : 0;
+    BOOL music = item && JFIsMusic(item);   // play counts make poor badges for songs and albums
+    double p = item && !music ? JFProgress(item) : 0;
     _progressBack.hidden = !(p > 0.01 && p < 0.99);
     _progressFill.frame = CGRectMake(0, 0, art.width * p, _progressBack.bounds.size.height);
 
     NSDictionary *ud = item[@"UserData"];
     NSInteger unplayed = [ud[@"UnplayedItemCount"] integerValue];
     NSString *badge = nil;
-    if (unplayed > 0) badge = unplayed > 99 ? @"99+" : [NSString stringWithFormat:@"%ld", (long)unplayed];
+    if (music) badge = nil;
+    else if (unplayed > 0) badge = unplayed > 99 ? @"99+" : [NSString stringWithFormat:@"%ld", (long)unplayed];
     else if (item && JFPlayed(item)) badge = @"✓";
     _badge.hidden = badge == nil;
     if (badge) {

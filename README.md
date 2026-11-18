@@ -7,7 +7,9 @@ It is an Objective-C `.frappliance` that runs inside the Apple TV's own UI proce
 - Library grid with sort and filter. Series → seasons → episodes. Detail pages with resume, audio and subtitle choice, and mark watched.
 - Sign-in with Quick Connect (no typing), username/password on an on-screen keyboard, or a public-user list. A Bluetooth keyboard or the iOS Remote app can type too.
 - Playback uses AVPlayer, which decodes H.264 in hardware on the A5. The server is told exactly what the box can play: H.264 High@4.1 up to 1080p30 8-bit, AAC stereo or AC-3 5.1. Anything else (HEVC, AV1, 10-bit, HDR, DTS, TrueHD, MKV, image subtitles…) is remuxed or transcoded by the server into HLS.
+- The last video you watched stays in the now-playing bar on Home, at the position where you stopped, even after leaving the app. Its audio, subtitle and quality choices are kept. Select it to resume. It's replaced when you start another video or music, and removed when the video finishes or you sign out.
 - Playback features: resume, seeking (hold to accelerate), audio/subtitle/quality switching mid-stream, auto-play of the next episode, progress and watched state reported to the server, and the screensaver held off during playback.
+- Music: browse a music library by Albums, Artists, Genres or Playlists, or Shuffle All. Album and playlist pages have Play, Shuffle and Instant Mix. Now Playing has a queue with shuffle and repeat. Music keeps playing while you browse, and a now-playing bar is pinned under the header on Home while it does (press Up from the top row to reach it). Starting a video or leaving the app stops the music. MP3, AAC, ALAC and WAV stream as-is. FLAC, Opus, Vorbis and other formats are converted to AAC by the server.
 
 ## Build
 
@@ -45,15 +47,23 @@ make uninstall IP=<apple-tv-ip>
 | Player | Left / Right | Seek 10 s (hold to speed up) |
 | Player | Up | Show progress |
 | Player | Down, or hold Select | Audio, subtitles and quality |
-| Player | Menu | Stop (position is saved on the server) |
+| Player | Menu | Stop (position is saved on the server, and the video stays in the Home bar) |
+| Album / playlist | Select or Play/Pause | Play from the highlighted song |
+| Now Playing | Select or Play/Pause | Pause / resume |
+| Now Playing | Left / Right | Previous / next song. Hold to seek. |
+| Now Playing | Down, or hold Select | Queue, shuffle, repeat, stop |
+| Now Playing | Menu | Back (the music keeps playing) |
+| Home, now-playing bar (music) | Select / Play/Pause / Left, Right | Open Now Playing / pause / previous, next song |
+| Home, now-playing bar (video) | Select or Play/Pause | Resume the last video where you left it |
 
 ## Notes
 
+- Jellyfin only saves a resume point once you've watched 5% of a video (Dashboard → Playback → Resume → "Minimum resume percentage") and never for videos under 5 minutes. When you stop earlier than that, the app says so.
 - Use the server's LAN `http://` address. iOS 8's root certificates are too old for most current HTTPS certificates.
 - Server discovery is a UDP broadcast and only finds servers on the same subnet. Otherwise choose "Enter server address…".
 - Subtitles are burned into the picture by the server, so turning them on always means a video transcode. The first time a subtitle is used on a large MKV, the server spends a while extracting it (about 50 s for a 4K episode in testing); later plays are quick. If a file marks a subtitle track as default and your Jellyfin subtitle mode is "Default", the server burns it in automatically; set Subtitles to Off on the detail page (or change the mode in your Jellyfin user settings) to avoid that.
 - Surround (Settings → Audio) sends AC-3 5.1 for passthrough to a receiver. Stereo (the default) suits TV speakers.
-- Music, Live TV and photo libraries are not supported. They still appear under My Media, but selecting a song shows a "not supported" message.
+- Live TV, book and photo libraries are not supported. They still appear under My Media, but selecting one shows a "not supported" message.
 
 ## Troubleshooting
 

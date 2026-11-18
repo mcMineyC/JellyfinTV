@@ -6,6 +6,54 @@
 
 static void *kJFItemCtx = &kJFItemCtx;
 
+// ---- last video --------------------------------------------------------------
+// JSON rather than a plist: item dictionaries come from the server and can hold nulls.
+#define JF_LAST_VIDEO @"/var/mobile/Library/Preferences/org.jellyfin.atv3.lastvideo.json"
+NSString *const JFVideoChanged = @"JFVideoChanged";
+static NSDictionary *gJFLastVideo;
+static BOOL gJFLastVideoLoaded;
+
+NSDictionary *JFLastVideo(void) {
+    if (!gJFLastVideoLoaded) {
+        gJFLastVideoLoaded = YES;
+        NSData *d = [NSData dataWithContentsOfFile:JF_LAST_VIDEO];
+        id j = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+        if ([j isKindOfClass:[NSDictionary class]] && [j[@"item"] isKindOfClass:[NSDictionary class]]) gJFLastVideo = j;
+    }
+    NSString *uid = [JFAPI shared].userId;
+    if (!gJFLastVideo || !uid.length || ![JFStr(gJFLastVideo[@"userId"]) isEqualToString:uid]) return nil;
+    return gJFLastVideo;
+}
+
+static void JFStoreLastVideo(NSDictionary *v) {
+    BOOL changed = !!v != !!gJFLastVideo ||
+                   ![JFStr(v[@"item"][@"Id"]) isEqualToString:JFStr(gJFLastVideo[@"item"][@"Id"])];
+    gJFLastVideo = v; gJFLastVideoLoaded = YES;
+    if (v) {
+        NSData *d = [NSJSONSerialization dataWithJSONObject:v options:0 error:nil];
+        if (![d writeToFile:JF_LAST_VIDEO atomically:YES]) JFLog(@"could not write %@", JF_LAST_VIDEO);
+    } else {
+        [[NSFileManager defaultManager] removeItemAtPath:JF_LAST_VIDEO error:NULL];
+    }
+    if (changed) [[NSNotificationCenter defaultCenter] postNotificationName:JFVideoChanged object:nil];
+}
+
+void JFClearLastVideo(void) { if (gJFLastVideo || !gJFLastVideoLoaded) JFStoreLastVideo(nil); }
+
+@interface JFPlayer ()
+- (void)jfSetBitrate:(NSInteger)bps;
+@end
+
+JFPlayer *JFResumeLastVideo(void) {
+    NSDictionary *v = JFLastVideo();
+    if (!v) return nil;
+    id (^num)(NSString *) = ^id(NSString *k) { return [v[k] isKindOfClass:[NSNumber class]] ? v[k] : nil; };
+    JFPlayer *p = [[JFPlayer alloc] initWithItem:v[@"item"] startSeconds:[num(@"position") doubleValue]
+                                      audioIndex:num(@"audioIndex") subtitleIndex:num(@"subtitleIndex")];
+    if ([num(@"bitrate") integerValue] > 0) [p jfSetBitrate:[num(@"bitrate") integerValue]];
+    return p;
+}
+
 @implementation JFPlayer {
     NSDictionary *_item;
     double _start;
@@ -32,7 +80,7 @@ static void *kJFItemCtx = &kJFItemCtx;
     NSTimeInterval _lastReport, _lastActivity;
 
     // seeking
-    BOOL _seeking;
+    BOOL _seeking, _initialSeek;   // _initialSeek: jumping to the resume point before playback starts
     double _seekTarget;
     int _seekStreak;
 
@@ -49,6 +97,23 @@ static void *kJFItemCtx = &kJFItemCtx;
         _bitrate = [JFAPI shared].maxBitrate;
     }
     return self;
+}
+
+- (void)jfSetBitrate:(NSInteger)bps { _bitrate = bps; }
+
+// Keep the on-disk "last video" in step with what's playing. A finished video
+// is dropped; one that never started leaves the previous session alone.
+- (void)jfSaveSession {
+    if (_ended) {
+        if ([JFStr(JFLastVideo()[@"item"][@"Id"]) isEqualToString:JFStr(_item[@"Id"])]) JFClearLastVideo();
+        return;
+    }
+    if (!_started || _failed) return;
+    NSMutableDictionary *v = [@{@"item": _item, @"position": @([self jfPosition]), @"duration": @(_duration),
+                                @"bitrate": @(_bitrate), @"userId": [JFAPI shared].userId ?: @""} mutableCopy];
+    if (_audioIndex) v[@"audioIndex"] = _audioIndex;
+    if (_subtitleIndex) v[@"subtitleIndex"] = _subtitleIndex;
+    JFStoreLastVideo(v);
 }
 
 // ---- view ----
@@ -114,6 +179,7 @@ static void *kJFItemCtx = &kJFItemCtx;
 
 - (void)jfAppear:(BOOL)first {
     if (first) {
+        [[JFMusic shared] stop];
         NSError *e = nil;
         [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback error:&e];
         [[AVAudioSession sharedInstance] setActive:YES error:&e];
@@ -290,8 +356,9 @@ static void *kJFItemCtx = &kJFItemCtx;
                 [self jfShowOverlay:5];
             };
             if (self->_start > 1) {
+                self->_initialSeek = YES;
                 [self->_player seekToTime:CMTimeMakeWithSeconds(self->_start, 600) completionHandler:^(BOOL finished) {
-                    dispatch_async(dispatch_get_main_queue(), go);
+                    dispatch_async(dispatch_get_main_queue(), ^{ self->_initialSeek = NO; go(); });
                 }];
             } else go();
         } else if (self->_playerItem.status == AVPlayerItemStatusFailed) {
@@ -354,6 +421,16 @@ static void *kJFItemCtx = &kJFItemCtx;
 
 - (void)jfShutdown {
     if (_stopped) return;
+    // Jellyfin keeps no resume point for less than 5% watched (its default
+    // "Minimum resume percentage"), nor for videos under 5 minutes. Say so,
+    // rather than letting the video silently drop out of Continue Watching.
+    double pos = [self jfPosition];
+    if (_started && !_ended && !_failed && _duration >= 300 && pos >= 10 && pos < _duration * 0.05) {
+        JFToastNext([NSString stringWithFormat:@"No resume point saved: Jellyfin only keeps one after 5%% of a video (%@ of this one).",
+                     JFDuration(_duration * 0.05)]);
+        JFLog(@"stopped at %.0fs of %.0fs: under the server's resume threshold", pos, _duration);
+    }
+    [self jfSaveSession];
     _stopped = YES;
     [_tick invalidate]; _tick = nil;
     [self jfStopRemote];
@@ -364,13 +441,16 @@ static void *kJFItemCtx = &kJFItemCtx;
 // ---- reporting ----
 - (double)jfPosition {
     if (_seeking) return _seekTarget;
-    if (!_player || !_started) return _start;
+    // Until the jump to the resume point lands, currentTime is 0; reporting that
+    // on an early stop would wipe the server's resume position.
+    if (!_player || !_started || _initialSeek) return _start;
     double t = CMTimeGetSeconds(_player.currentTime);
     return isfinite(t) ? MAX(0, t) : _start;
 }
 
 - (void)jfReport:(NSString *)kind {
     if (!_playSessionId.length) return;
+    [self jfSaveSession];
     _lastReport = [NSDate timeIntervalSinceReferenceDate];
     NSMutableDictionary *b = [@{
         @"ItemId": JFStr(_item[@"Id"]), @"MediaSourceId": _mediaSourceId ?: @"", @"PlaySessionId": _playSessionId,

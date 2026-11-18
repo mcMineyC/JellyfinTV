@@ -86,6 +86,7 @@ static NSString *JFEnc(id v) {
     if (self.signedIn) [self POST:@"/Sessions/Logout" params:nil body:nil done:nil];
     _token = nil; _userId = nil; _userName = nil;
     [self save];
+    JFClearLastVideo();
 }
 
 - (NSString *)authHeader {
@@ -232,13 +233,20 @@ static NSString *JFEnc(id v) {
         @"MaxStreamingBitrate": @(_maxBitrate),
         @"MaxStaticBitrate": @(_maxBitrate),
         @"MusicStreamingTranscodingBitrate": @192000,
+        // Music: what iOS 8's AVPlayer decodes itself. FLAC, Opus, Vorbis, WMA… become AAC over HLS.
         @"DirectPlayProfiles": _directPlay ? @[
             @{@"Type": @"Video", @"Container": @"mp4,m4v,mov", @"VideoCodec": @"h264", @"AudioCodec": audio},
+            @{@"Type": @"Audio", @"Container": @"mp3", @"AudioCodec": @"mp3"},
+            @{@"Type": @"Audio", @"Container": @"aac", @"AudioCodec": @"aac"},
+            @{@"Type": @"Audio", @"Container": @"m4a,m4b,mp4,mov", @"AudioCodec": @"aac,alac"},
+            @{@"Type": @"Audio", @"Container": @"wav", @"AudioCodec": @"pcm_s16le,pcm_s24le"},
         ] : @[],
         @"TranscodingProfiles": @[
             @{@"Type": @"Video", @"Container": @"ts", @"Protocol": @"hls", @"Context": @"Streaming",
               @"VideoCodec": @"h264", @"AudioCodec": audio, @"MaxAudioChannels": channels,
               @"MinSegments": @2, @"BreakOnNonKeyFrames": @NO},
+            @{@"Type": @"Audio", @"Container": @"ts", @"Protocol": @"hls", @"Context": @"Streaming",
+              @"AudioCodec": @"aac", @"MaxAudioChannels": @"2", @"MinSegments": @1, @"BreakOnNonKeyFrames": @YES},
         ],
         @"ContainerProfiles": @[],
         @"CodecProfiles": @[
@@ -256,6 +264,11 @@ static NSString *JFEnc(id v) {
             ]},
             @{@"Type": @"VideoAudio", @"Codec": @"aac", @"Conditions": @[
                 cond(@"LessThanEqual", @"AudioChannels", @"2"),
+            ]},
+            // Multichannel music is downmixed to stereo by the server.
+            @{@"Type": @"Audio", @"Conditions": @[
+                cond(@"LessThanEqual", @"AudioChannels", @"2"),
+                cond(@"LessThanEqual", @"AudioSampleRate", @"96000"),
             ]},
         ],
         // No subtitle delivery profiles: the server burns the selected subtitle in.
@@ -308,6 +321,12 @@ NSString *JFItemSubtitle(NSDictionary *item, JFTileStyle style) {
         id n = item[@"ChildCount"];
         return n ? [NSString stringWithFormat:@"%@ episodes", n] : @"";
     }
+    if ([type isEqualToString:@"MusicAlbum"]) {
+        NSString *a = JFStr(item[@"AlbumArtist"]);
+        return a.length ? a : JFStr(item[@"ProductionYear"]);
+    }
+    if ([type isEqualToString:@"Audio"]) return JFArtists(item);
+    if ([type isEqualToString:@"MusicArtist"] || [type isEqualToString:@"MusicGenre"]) return @"";
     if (item[@"ProductionYear"]) return JFStr(item[@"ProductionYear"]);
     return @"";
 }
@@ -345,6 +364,20 @@ BOOL JFIsPlayable(NSDictionary *item) {
     return [types containsObject:JFItemType(item)] || [JFStr(item[@"MediaType"]) isEqualToString:@"Video"];
 }
 
+BOOL JFIsMusic(NSDictionary *item) {
+    static NSSet *types; static dispatch_once_t once;
+    dispatch_once(&once, ^{ types = [NSSet setWithObjects:@"MusicAlbum", @"MusicArtist", @"Audio", @"MusicGenre", nil]; });
+    NSString *type = JFItemType(item);
+    return [types containsObject:type] ||
+           ([type isEqualToString:@"Playlist"] && [JFStr(item[@"MediaType"]) isEqualToString:@"Audio"]);
+}
+
+NSString *JFArtists(NSDictionary *item) {
+    NSArray *a = item[@"Artists"];
+    if ([a isKindOfClass:[NSArray class]] && a.count) return [a componentsJoinedByString:@", "];
+    return JFStr(item[@"AlbumArtist"]);
+}
+
 static NSURL *JFImg(NSString *itemId, NSString *type, NSString *tag, int w, int h) {
     if (!itemId.length) return nil;
     NSMutableDictionary *p = [@{@"quality": @"85"} mutableCopy];
@@ -379,6 +412,9 @@ NSURL *JFImageURL(NSDictionary *item, JFTileStyle style, CGFloat width) {
     if (style == JFTilePoster && [type isEqualToString:@"Episode"] && item[@"SeriesId"] && item[@"SeriesPrimaryImageTag"])
         return JFImg(JFStr(item[@"SeriesId"]), @"Primary", item[@"SeriesPrimaryImageTag"], w, h);
     if (tags[@"Primary"]) return JFImg(iid, @"Primary", tags[@"Primary"], w, h);
+    // Songs usually have no artwork of their own; use the album's.
+    if (item[@"AlbumId"] && item[@"AlbumPrimaryImageTag"])
+        return JFImg(JFStr(item[@"AlbumId"]), @"Primary", item[@"AlbumPrimaryImageTag"], w, h);
     return nil;
 }
 

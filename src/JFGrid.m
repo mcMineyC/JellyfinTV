@@ -30,6 +30,8 @@
     return self;
 }
 
+- (void)jfSortBy:(NSString *)sortBy order:(NSString *)order { _sortBy = [sortBy copy]; _sortOrder = [order copy]; }
+
 - (void)jfBuild {
     CGSize s = self.jfRoot.bounds.size;
     _header = JFLabel(JFLightFont(34), JFColorText, 1);
@@ -41,7 +43,7 @@
     _count.frame = CGRectMake(s.width - JFP(360), JFP(44), JFP(300), JFP(26));
     [self.jfRoot addSubview:_count];
 
-    _tileSize = [JFTile sizeForStyle:JFTilePoster];
+    _tileSize = [JFTile sizeForStyle:_jfTileStyle];
     _cols = 6;
     _left = JFP(60);
     _gapX = floor((s.width - 2 * _left - _cols * _tileSize.width) / (_cols - 1));
@@ -145,7 +147,7 @@
         JFTile *t = _tiles[@(i)];
         if (!t) {
             t = _pool.lastObject;
-            if (t) [_pool removeLastObject]; else t = [[JFTile alloc] initWithStyle:JFTilePoster];
+            if (t) [_pool removeLastObject]; else t = [[JFTile alloc] initWithStyle:self->_jfTileStyle];
             t.frame = [self jfFrameFor:i];
             t.jfItem = _items[@(i)];
             [_scroller addSubview:t];
@@ -173,16 +175,21 @@
         JFGrid *g = me;
         if (!g) return @[];
         NSMutableArray *items = [NSMutableArray array];
-        NSArray *sorts = @[@[@"Name", @"SortName", @"Ascending"], @[@"Date Added", @"DateCreated", @"Descending"],
-                           @[@"Release Date", @"PremiereDate", @"Descending"], @[@"Rating", @"CommunityRating", @"Descending"],
-                           @[@"Random", @"Random", @"Ascending"]];
+        NSArray *sorts = g->_jfMusic
+            ? @[@[@"Name", @"SortName", @"Ascending"], @[@"Artist", @"AlbumArtist,SortName", @"Ascending"],
+                @[@"Year", @"ProductionYear,SortName", @"Descending"], @[@"Date Added", @"DateCreated", @"Descending"],
+                @[@"Random", @"Random", @"Ascending"]]
+            : @[@[@"Name", @"SortName", @"Ascending"], @[@"Date Added", @"DateCreated", @"Descending"],
+                @[@"Release Date", @"PremiereDate", @"Descending"], @[@"Rating", @"CommunityRating", @"Descending"],
+                @[@"Random", @"Random", @"Ascending"]];
         for (NSArray *s in sorts) {
             [items addObject:[JFMenuItem title:[@"Sort by " stringByAppendingString:s[0]]
                                          value:[g->_sortBy isEqualToString:s[1]] ? @"✓" : @""
                                         action:^{ JFGrid *g2 = me; if (!g2) return; g2->_sortBy = s[1]; g2->_sortOrder = s[2]; [g2 jfReset]; [g2 jfPopTop]; }]];
         }
-        [items addObject:[JFMenuItem title:@"Unwatched only" value:g->_unplayedOnly ? @"On" : @"Off"
-                                    action:^{ JFGrid *g2 = me; if (!g2) return; g2->_unplayedOnly = !g2->_unplayedOnly; [g2 jfReset]; [g2 jfPopTop]; }]];
+        if (!g->_jfMusic)
+            [items addObject:[JFMenuItem title:@"Unwatched only" value:g->_unplayedOnly ? @"On" : @"Off"
+                                        action:^{ JFGrid *g2 = me; if (!g2) return; g2->_unplayedOnly = !g2->_unplayedOnly; [g2 jfReset]; [g2 jfPopTop]; }]];
         return items;
     };
     [self jfPush:m];
@@ -206,7 +213,7 @@
             NSDictionary *item = _items[@(_focus)];
             JFScreen *next = item ? JFScreenForItem(item) : nil;
             if (next) [self jfPush:next];
-            else if (item) [self jfToast:@"Music, books and photos aren't supported on Apple TV."];
+            else if (item) [self jfToast:@"Books and photos aren't supported on Apple TV."];
             return YES;
         }
         default: return NO;

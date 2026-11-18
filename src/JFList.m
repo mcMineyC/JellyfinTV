@@ -3,14 +3,6 @@
 
 #import "JF.h"
 
-// A reusable vertical list of text rows with a moving highlight.
-@interface JFRows : UIView
-@property (nonatomic) NSInteger jfIndex;
-- (void)jfSetTitles:(NSArray *)titles values:(NSArray *)values;
-- (void)jfMove:(NSInteger)index animated:(BOOL)animated;
-- (NSInteger)jfCount;
-@end
-
 @implementation JFRows {
     UIView *_scroller, *_highlight;
     NSMutableArray *_rows;
@@ -205,7 +197,7 @@
     switch (key) {
         case JFKeyUp: [_rows jfMove:_rows.jfIndex - 1 animated:YES]; [self jfInfoSoon]; return YES;
         case JFKeyDown: [_rows jfMove:_rows.jfIndex + 1 animated:YES]; [self jfInfoSoon]; return YES;
-        case JFKeySelect: { JFScreen *n = JFScreenForItem(it); if (n) [self jfPush:n]; else if (it) [self jfToast:@"Music, books and photos aren't supported on Apple TV."]; return YES; }
+        case JFKeySelect: { JFScreen *n = JFScreenForItem(it); if (n) [self jfPush:n]; else if (it) [self jfToast:@"Books and photos aren't supported on Apple TV."]; return YES; }
         case JFKeyPlayPause:
             if (JFIsPlayable(it)) {
                 double pos = [it[@"UserData"][@"PlaybackPositionTicks"] doubleValue] / 1e7;
@@ -248,6 +240,7 @@
     _header.frame = CGRectMake(x, JFP(60), w, JFP(48));
     [self.jfRoot addSubview:_header];
     _rows = [[JFRows alloc] initWithFrame:CGRectMake(x, JFP(140), w, s.height - JFP(290))];
+    _rows.jfIndex = _jfFocus;
     [self.jfRoot addSubview:_rows];
     _footer = JFLabel(JFFont(18), JFColorDim, 3);
     _footer.textAlignment = NSTextAlignmentCenter;
