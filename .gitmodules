@@ -1,0 +1,3 @@
+[submodule "vendor/AppleTV-ExportPatch"]
+	path = vendor/AppleTV-ExportPatch
+	url = https://github.com/NSSpiral/AppleTV-ExportPatch.git

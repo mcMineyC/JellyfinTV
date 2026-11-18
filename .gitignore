@@ -1,0 +1,13 @@
+.DS_Store
+build/
+
+# Apple SDK: recreated by tools/setup-sdk.sh, not redistributed here
+vendor/sdk/
+vendor/sdk-dl/
+
+# Local reference material and scratch
+vendor/ref/
+tv-mount/
+
+# The earlier XML (index.xml) version of the app, superseded by the native appliance
+JellyfinTV.appliance/

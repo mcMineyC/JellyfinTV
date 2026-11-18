@@ -1,0 +1,73 @@
+# Jellyfin for Apple TV 3
+
+A native Jellyfin client for the Apple TV 3 (A1427/A1469, Apple TV Software 7.x = iOS 8.4.x) jailbroken with Blackb0x.
+It is an Objective-C `.frappliance` that runs inside the Apple TV's own UI process, the same way Kodi does. It is not an XML/TVML app.
+
+- Home: Continue Watching, Next Up, your libraries, Latest per library, Search, Settings.
+- Library grid with sort and filter. Series → seasons → episodes. Detail pages with resume, audio and subtitle choice, and mark watched.
+- Sign-in with Quick Connect (no typing), username/password on an on-screen keyboard, or a public-user list. A Bluetooth keyboard or the iOS Remote app can type too.
+- Playback uses AVPlayer, which decodes H.264 in hardware on the A5. The server is told exactly what the box can play: H.264 High@4.1 up to 1080p30 8-bit, AAC stereo or AC-3 5.1. Anything else (HEVC, AV1, 10-bit, HDR, DTS, TrueHD, MKV, image subtitles…) is remuxed or transcoded by the server into HLS.
+- Playback features: resume, seeking (hold to accelerate), audio/subtitle/quality switching mid-stream, auto-play of the next episode, progress and watched state reported to the server, and the screensaver held off during playback.
+
+## Build
+
+Requires the Xcode Command Line Tools and `ldid` (`brew install ldid`). The Apple SDK isn't kept in the repository. `tools/setup-sdk.sh` downloads the iOS 9.3 SDK from [theos/sdks](https://github.com/theos/sdks) into `vendor/sdk` and patches its stubs so the modern linker accepts them for armv7. That only has to be done once.
+
+```
+tools/setup-sdk.sh
+make
+```
+
+`vendor/AppleTV-ExportPatch` is a submodule containing runtime header dumps of BackRow and the other Apple TV frameworks. It's reference material for `src/BackRow.h` and isn't needed to build (`git submodule update --init` fetches it).
+
+This produces `build/JellyfinTV.frappliance`.
+
+## Install
+
+The box needs SSH (Blackb0x default: `root` / `alpine`, or set `ATV_PASSWORD`) and beigelist, which Kodi's package already installs.
+
+```
+make install IP=<apple-tv-ip>    # copies the appliance, sets the icon, restarts the Apple TV UI
+make log IP=<apple-tv-ip>        # follow the app log
+make uninstall IP=<apple-tv-ip>
+```
+
+## Remote
+
+| Where | Button | Action |
+|---|---|---|
+| Everywhere | Menu | Back. On the Jellyfin home screen it returns to the Apple TV main menu. |
+| Home | Play/Pause | Settings |
+| Grid | Play/Pause | Sort / filter |
+| Episode list | Play/Pause | Play the highlighted episode |
+| Keyboard | Play/Pause | Done |
+| Player | Select or Play/Pause | Pause / resume |
+| Player | Left / Right | Seek 10 s (hold to speed up) |
+| Player | Up | Show progress |
+| Player | Down, or hold Select | Audio, subtitles and quality |
+| Player | Menu | Stop (position is saved on the server) |
+
+## Notes
+
+- Use the server's LAN `http://` address. iOS 8's root certificates are too old for most current HTTPS certificates.
+- Server discovery is a UDP broadcast and only finds servers on the same subnet. Otherwise choose "Enter server address…".
+- Subtitles are burned into the picture by the server, so turning them on always means a video transcode. The first time a subtitle is used on a large MKV, the server spends a while extracting it (about 50 s for a 4K episode in testing); later plays are quick. If a file marks a subtitle track as default and your Jellyfin subtitle mode is "Default", the server burns it in automatically; set Subtitles to Off on the detail page (or change the mode in your Jellyfin user settings) to avoid that.
+- Surround (Settings → Audio) sends AC-3 5.1 for passthrough to a receiver. Stereo (the default) suits TV speakers.
+- Music, Live TV and photo libraries are not supported. They still appear under My Media, but selecting a song shows a "not supported" message.
+
+## Troubleshooting
+
+- If the app ever crashes while loading, it disables itself after 3 failed starts so the Apple TV UI keeps working. Delete `/var/mobile/Library/Caches/JellyfinTV.boot` (or reinstall) to re-enable it.
+- Logs: `/var/mobile/Library/Logs/JellyfinTV.log`. An uncaught exception is written there with its reason and backtrace.
+- Settings and sign-in: `/var/mobile/Library/Preferences/org.jellyfin.atv3.plist`.
+
+## Development aids
+
+`touch /var/mobile/Library/Caches/jfdebug` on the box, then restart the UI, to enable these (`tools/redeploy.sh` does both):
+
+- `tools/drive.sh <ip> <out.jpg|-> 'key 4' 'key 5' 'wait 2' snap …` injects remote events and takes screenshots. Action codes: 1 Menu, 2 Menu-hold, 3 Up, 4 Down, 5 Select, 6 Left, 7 Right, 10 Play/Pause.
+- `vframe` saves the currently decoded video frame (screenshots don't include the hardware video layer) and logs the stream's track formats.
+- `tools/kbd.py TEXT` prints the key presses that type TEXT on the on-screen keyboard.
+- Every remote event and the PlaybackInfo request body are logged.
+
+Remove the flag file when finished.
