@@ -35,7 +35,7 @@ UILabel *JFLabel(UIFont *font, UIColor *color, NSInteger lines) {
 }
 
 // ---- images ------------------------------------------------------------------
-static char kJFImageURLKey;
+static char kJFImageURLKey, kJFImageTaskKey;
 
 @implementation JFImages
 
@@ -62,38 +62,65 @@ static char kJFImageURLKey;
 }
 
 // Decode off the main thread so scrolling stays smooth on the single-core A5.
-+ (UIImage *)decode:(NSData *)data {
+// With a target size, the image is drawn aspect-fill into exactly that many pixels and
+// clipped to rounded corners, so the view displays it 1:1 without a mask.
++ (UIImage *)decode:(NSData *)data size:(CGSize)px radius:(CGFloat)radius {
     UIImage *img = [UIImage imageWithData:data];
     if (!img) return nil;
     CGSize size = img.size;
     if (size.width < 1 || size.height < 1) return nil;
-    UIGraphicsBeginImageContextWithOptions(size, YES, 1);
-    [img drawInRect:CGRectMake(0, 0, size.width, size.height)];
+    BOOL fit = px.width >= 1 && px.height >= 1;
+    CGSize canvas = fit ? px : size;
+    UIGraphicsBeginImageContextWithOptions(canvas, !(fit && radius > 0), 1);
+    CGRect r = CGRectMake(0, 0, size.width, size.height);
+    if (fit) {
+        CGFloat k = MAX(px.width / size.width, px.height / size.height);
+        CGSize d = CGSizeMake(size.width * k, size.height * k);
+        r = CGRectMake((px.width - d.width) / 2, (px.height - d.height) / 2, d.width, d.height);
+        if (radius > 0)
+            [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, px.width, px.height) cornerRadius:radius] addClip];
+        CGContextSetInterpolationQuality(UIGraphicsGetCurrentContext(), kCGInterpolationHigh);
+    }
+    [img drawInRect:r];
     UIImage *out = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
     return out ?: img;
 }
 
 + (void)load:(NSURL *)url into:(UIImageView *)view {
+    [self load:url into:view size:CGSizeZero radius:0];
+}
+
++ (void)load:(NSURL *)url into:(UIImageView *)view size:(CGSize)px radius:(CGFloat)radius {
+    // A recycled view no longer wants what it was loading: stop that download.
+    NSURLSessionDataTask *old = objc_getAssociatedObject(view, &kJFImageTaskKey);
+    NSURL *oldURL = objc_getAssociatedObject(view, &kJFImageURLKey);
+    if (old && ![oldURL isEqual:url]) [old cancel];
+    objc_setAssociatedObject(view, &kJFImageTaskKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(view, &kJFImageURLKey, url, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (!url) { view.image = nil; return; }
-    UIImage *cached = [[self cache] objectForKey:url];
+    BOOL fit = px.width >= 1 && px.height >= 1;
+    id key = fit ? [NSString stringWithFormat:@"%@#%.0fx%.0f/%.0f", url.absoluteString, px.width, px.height, radius] : url;
+    UIImage *cached = [[self cache] objectForKey:key];
     if (cached) { view.image = cached; return; }
     view.image = nil;
     __weak UIImageView *weakView = view;
-    [[[self session] dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
+    NSURLSessionDataTask *task = [[self session] dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
         if (err || !data.length || [(NSHTTPURLResponse *)resp statusCode] != 200) return;
-        UIImage *img = [self decode:data];
+        UIImage *img = [self decode:data size:px radius:radius];
         if (!img) return;
-        [[self cache] setObject:img forKey:url cost:(NSUInteger)(img.size.width * img.size.height * 4)];
+        [[self cache] setObject:img forKey:key cost:(NSUInteger)(img.size.width * img.size.height * 4)];
         dispatch_async(dispatch_get_main_queue(), ^{
             UIImageView *v = weakView;
             if (!v || ![objc_getAssociatedObject(v, &kJFImageURLKey) isEqual:url]) return;
+            objc_setAssociatedObject(v, &kJFImageTaskKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             v.image = img;
             v.alpha = 0;
             [UIView animateWithDuration:0.2 animations:^{ v.alpha = 1; }];
         });
-    }] resume];
+    }];
+    objc_setAssociatedObject(view, &kJFImageTaskKey, task, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [task resume];
 }
 
 @end
@@ -394,8 +421,10 @@ static JFKey JFKeyForAction(int action) {
     if ((self = [super initWithFrame:CGRectMake(0, 0, total.width, total.height)])) {
         _style = style;
         _art = [[UIView alloc] initWithFrame:CGRectMake(0, 0, art.width, art.height)];
+        // No clipsToBounds anywhere in a tile: a rounded mask costs an offscreen render pass
+        // per tile per frame, which is what made the grids stutter on the A5. Backgrounds and
+        // borders round without a mask, and artwork comes with its corners baked in.
         _art.backgroundColor = JFColorCard;
-        _art.clipsToBounds = YES;
         _art.layer.cornerRadius = JFP(4);
         _art.layer.borderColor = [UIColor whiteColor].CGColor;
         [self addSubview:_art];
@@ -407,29 +436,33 @@ static JFKey JFKeyForAction(int action) {
 
         if (style != JFTileAction) {
             _image = [[UIImageView alloc] initWithFrame:_art.bounds];
-            _image.contentMode = UIViewContentModeScaleAspectFill;
-            _image.clipsToBounds = YES;
+            _image.contentMode = UIViewContentModeScaleToFill;   // decoded at exactly this size
             [_art addSubview:_image];
 
-            _progressBack = [[UIView alloc] initWithFrame:CGRectMake(0, art.height - JFP(5), art.width, JFP(5))];
+            CGFloat inset = JFP(6), ph = JFP(5);
+            _progressBack = [[UIView alloc] initWithFrame:CGRectMake(inset, art.height - inset - ph, art.width - 2 * inset, ph)];
             _progressBack.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.6];
+            _progressBack.layer.cornerRadius = ph / 2;
             _progressFill = [[UIView alloc] initWithFrame:CGRectZero];
             _progressFill.backgroundColor = JFColorAccent;
+            _progressFill.layer.cornerRadius = ph / 2;
             [_progressBack addSubview:_progressFill];
             [_art addSubview:_progressBack];
 
             _badge = JFLabel(JFBoldFont(14), JFColorText, 1);
             _badge.textAlignment = NSTextAlignmentCenter;
-            _badge.backgroundColor = JFColorAccent;
+            // Layer background, not UILabel's: the latter only rounds with a mask on iOS 8.
+            _badge.layer.backgroundColor = JFColorAccent.CGColor;
             _badge.layer.cornerRadius = JFP(12);
-            _badge.clipsToBounds = YES;
             [_art addSubview:_badge];
 
             _title = JFLabel(JFFont(17), JFColorDim, 1);
             _title.frame = CGRectMake(0, art.height + JFP(10), art.width, JFP(22));
+            _title.backgroundColor = JFColorBG; _title.opaque = YES;     // no blending
             [self addSubview:_title];
             _sub = JFLabel(JFFont(14), JFColorDim, 1);
             _sub.frame = CGRectMake(0, art.height + JFP(32), art.width, JFP(18));
+            _sub.backgroundColor = JFColorBG; _sub.opaque = YES;
             [self addSubview:_sub];
         }
     }
@@ -446,12 +479,12 @@ static JFKey JFKeyForAction(int action) {
     _title.text = item ? JFItemTitle(item, _style) : @"";
     _sub.text = item ? JFItemSubtitle(item, _style) : @"";
     _placeholder.text = item ? JFStr(item[@"Name"]) : @"";
-    [JFImages load:(item ? JFImageURL(item, _style, art.width) : nil) into:_image];
+    [JFImages load:(item ? JFImageURL(item, _style, art.width) : nil) into:_image size:art radius:_art.layer.cornerRadius];
 
     BOOL music = item && JFIsMusic(item);   // play counts make poor badges for songs and albums
     double p = item && !music ? JFProgress(item) : 0;
     _progressBack.hidden = !(p > 0.01 && p < 0.99);
-    _progressFill.frame = CGRectMake(0, 0, art.width * p, _progressBack.bounds.size.height);
+    _progressFill.frame = CGRectMake(0, 0, _progressBack.bounds.size.width * p, _progressBack.bounds.size.height);
 
     NSDictionary *ud = item[@"UserData"];
     NSInteger unplayed = [ud[@"UnplayedItemCount"] integerValue];

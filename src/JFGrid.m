@@ -63,7 +63,7 @@
     _items = [NSMutableDictionary dictionary];
     _pagesLoading = [NSMutableSet set];
     _pagesLoaded = [NSMutableSet set];
-    for (JFTile *t in _tiles.allValues) { [t removeFromSuperview]; [_pool addObject:t]; }
+    for (JFTile *t in _tiles.allValues) { t.hidden = YES; t.jfItem = nil; [t setJfLit:NO animated:NO]; [_pool addObject:t]; }
     [_tiles removeAllObjects];
     _total = 0; _focus = 0; _topRow = 0;
     _count.text = @"";
@@ -137,7 +137,7 @@
         if (i < first || i > last) {
             JFTile *t = _tiles[k];
             [t setJfLit:NO animated:NO];
-            [t removeFromSuperview];
+            t.hidden = YES;          // pooled tiles stay in the scroller; re-adding views costs more
             t.jfItem = nil;
             [_pool addObject:t];
             [_tiles removeObjectForKey:k];
@@ -150,7 +150,8 @@
             if (t) [_pool removeLastObject]; else t = [[JFTile alloc] initWithStyle:self->_jfTileStyle];
             t.frame = [self jfFrameFor:i];
             t.jfItem = _items[@(i)];
-            [_scroller addSubview:t];
+            if (t.superview != _scroller) [_scroller addSubview:t];
+            t.hidden = NO;
             _tiles[@(i)] = t;
         }
         [t setJfLit:(i == _focus) animated:animated];
