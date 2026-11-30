@@ -87,11 +87,11 @@ NSBundle *JFBundle(void) { return [NSBundle bundleForClass:[JFBundleAnchor class
     @try {
         // beigelist would embed whatever we return under its category bar. Show
         // a blank placeholder there and put the real home screen full screen on
-        // top; JFHome's Menu handler pops both.
+        // top; the Menu handlers of JFProfiles and JFHome pop both.
         dispatch_async(dispatch_get_main_queue(), ^{
             id stack = [[BRC(BRApplicationStackManager) performSelector:@selector(singleton)] performSelector:@selector(stack)];
-            for (id c in [stack controllers]) if ([c isKindOfClass:[JFHome class]]) return;
-            [stack pushController:[[JFHome alloc] init]];
+            for (id c in [stack controllers]) if ([c isKindOfClass:[JFProfiles class]]) return;
+            [stack pushController:[[JFProfiles alloc] init]];
         });
         return [[JFScreen alloc] init];
     } @catch (NSException *e) {

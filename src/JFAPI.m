@@ -35,7 +35,6 @@ static NSString *JFEnc(id v) {
 
 @implementation JFAPI {
     NSURLSession *_session;
-    NSString *_deviceId;
 }
 
 + (JFAPI *)shared {
@@ -52,11 +51,12 @@ static NSString *JFEnc(id v) {
         cfg.URLCache = nil;
         _session = [NSURLSession sessionWithConfiguration:cfg];
 
+        // The session itself is no longer kept here: JFAccounts owns the profiles and
+        // fills the session in. Old single-account fields are left for its migration.
         NSDictionary *p = [NSDictionary dictionaryWithContentsOfFile:JF_PREFS] ?: @{};
-        _baseURL = p[@"baseURL"]; _token = p[@"token"]; _userId = p[@"userId"];
-        _userName = p[@"userName"]; _serverName = p[@"serverName"];
-        _deviceId = p[@"deviceId"];
-        if (!_deviceId.length) _deviceId = [[[NSUUID UUID] UUIDString] lowercaseString];
+        _legacyDeviceId = p[@"deviceId"];
+        if (!_legacyDeviceId.length) _legacyDeviceId = [[[NSUUID UUID] UUIDString] lowercaseString];
+        _deviceId = _legacyDeviceId;
         _maxBitrate = [p[@"maxBitrate"] integerValue] ?: 20000000;
         _surround = p[@"surround"] ? [p[@"surround"] boolValue] : NO;
         _directPlay = p[@"directPlay"] ? [p[@"directPlay"] boolValue] : YES;
@@ -65,40 +65,34 @@ static NSString *JFEnc(id v) {
     return self;
 }
 
-- (NSString *)deviceId { return _deviceId; }
 - (BOOL)signedIn { return _baseURL.length && _token.length && _userId.length; }
 
 - (void)save {
     NSMutableDictionary *p = [NSMutableDictionary dictionary];
-    if (_baseURL) p[@"baseURL"] = _baseURL;
-    if (_token) p[@"token"] = _token;
-    if (_userId) p[@"userId"] = _userId;
-    if (_userName) p[@"userName"] = _userName;
-    if (_serverName) p[@"serverName"] = _serverName;
-    p[@"deviceId"] = _deviceId;
+    p[@"deviceId"] = _legacyDeviceId;
     p[@"maxBitrate"] = @(_maxBitrate);
     p[@"surround"] = @(_surround);
     p[@"directPlay"] = @(_directPlay);
     if (![p writeToFile:JF_PREFS atomically:YES]) JFLog(@"could not write %@", JF_PREFS);
 }
 
-- (void)signOut {
-    if (self.signedIn) [self POST:@"/Sessions/Logout" params:nil body:nil done:nil];
-    _token = nil; _userId = nil; _userName = nil;
-    [self save];
-    JFClearLastVideo();
+- (void)clearSession {
+    _baseURL = nil; _token = nil; _userId = nil; _userName = nil; _serverName = nil;
+    _deviceId = _legacyDeviceId;
 }
 
-- (NSString *)authHeader {
+- (NSString *)authHeaderForToken:(NSString *)token deviceId:(NSString *)deviceId {
     NSMutableString *h = [NSMutableString stringWithFormat:
         @"MediaBrowser Client=\"Jellyfin for Apple TV 3\", Device=\"Apple TV\", DeviceId=\"%@\", Version=\"%@\"",
-        _deviceId, JF_VERSION];
-    if (_token.length) [h appendFormat:@", Token=\"%@\"", _token];
+        deviceId ?: _legacyDeviceId, JF_VERSION];
+    if (token.length) [h appendFormat:@", Token=\"%@\"", token];
     return h;
 }
 
-- (NSString *)urlFor:(NSString *)path params:(NSDictionary *)params {
-    NSMutableString *u = [NSMutableString stringWithFormat:@"%@%@", _baseURL ?: @"", path];
+- (NSString *)authHeader { return [self authHeaderForToken:_token deviceId:_deviceId]; }
+
+static NSString *JFURL(NSString *base, NSString *path, NSDictionary *params) {
+    NSMutableString *u = [NSMutableString stringWithFormat:@"%@%@", base ?: @"", path];
     __block BOOL first = [path rangeOfString:@"?"].location == NSNotFound;
     [params enumerateKeysAndObjectsUsingBlock:^(id k, id v, BOOL *stop) {
         [u appendFormat:@"%@%@=%@", first ? @"?" : @"&", JFEnc(k), JFEnc(v)];
@@ -107,7 +101,19 @@ static NSString *JFEnc(id v) {
     return u;
 }
 
+- (NSString *)urlFor:(NSString *)path params:(NSDictionary *)params { return JFURL(_baseURL, path, params); }
+
 - (void)send:(NSString *)method url:(NSString *)urlString body:(id)body timeout:(NSTimeInterval)timeout done:(JFDone)done {
+    [self send:method url:urlString body:body timeout:timeout auth:[self authHeader] done:done];
+}
+
+- (void)request:(NSString *)method base:(NSString *)base path:(NSString *)path params:(NSDictionary *)params
+          token:(NSString *)token deviceId:(NSString *)deviceId timeout:(NSTimeInterval)timeout done:(JFDone)done {
+    [self send:method url:JFURL(base, path, params) body:nil timeout:timeout auth:[self authHeaderForToken:token deviceId:deviceId] done:done];
+}
+
+- (void)send:(NSString *)method url:(NSString *)urlString body:(id)body timeout:(NSTimeInterval)timeout
+        auth:(NSString *)auth done:(JFDone)done {
     NSURL *url = [NSURL URLWithString:urlString];
     if (!url) {
         if (done) done(nil, [NSError errorWithDomain:@"JF" code:1 userInfo:@{NSLocalizedDescriptionKey: @"Invalid server address"}]);
@@ -116,7 +122,7 @@ static NSString *JFEnc(id v) {
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
     req.HTTPMethod = method;
     req.timeoutInterval = timeout;
-    [req setValue:[self authHeader] forHTTPHeaderField:@"Authorization"];
+    [req setValue:auth forHTTPHeaderField:@"Authorization"];
     [req setValue:@"application/json" forHTTPHeaderField:@"Accept"];
     if (body) {
         req.HTTPBody = [NSJSONSerialization dataWithJSONObject:body options:0 error:NULL];

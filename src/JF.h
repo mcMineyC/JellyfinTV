@@ -28,17 +28,24 @@ UILabel *JFLabel(UIFont *font, UIColor *color, NSInteger lines);
 // ---- Jellyfin API ------------------------------------------------------------
 typedef void (^JFDone)(id json, NSError *error);
 
+// The current session. JFAccounts fills it in when a profile is chosen; every screen
+// talks to the server through it.
 @interface JFAPI : NSObject
 + (JFAPI *)shared;
 @property (nonatomic, copy) NSString *baseURL, *token, *userId, *userName, *serverName;
-@property (nonatomic, readonly) NSString *deviceId;
-// settings
+@property (nonatomic, copy) NSString *deviceId;          // per profile (a token is bound to its DeviceId)
+@property (nonatomic, readonly) NSString *legacyDeviceId; // the single-account DeviceId from before profiles
+// settings (global, not per profile)
 @property (nonatomic) NSInteger maxBitrate;     // bits per second
 @property (nonatomic) BOOL surround;            // allow AC3 5.1 passthrough
 @property (nonatomic) BOOL directPlay;          // allow direct play of compatible files
 - (BOOL)signedIn;
-- (void)save;
-- (void)signOut;
+- (void)save;                                   // the global settings
+- (void)clearSession;
+- (NSString *)authHeaderForToken:(NSString *)token deviceId:(NSString *)deviceId;
+// A request on behalf of any profile, not just the current one.
+- (void)request:(NSString *)method base:(NSString *)base path:(NSString *)path params:(NSDictionary *)params
+          token:(NSString *)token deviceId:(NSString *)deviceId timeout:(NSTimeInterval)timeout done:(JFDone)done;
 - (void)GET:(NSString *)path params:(NSDictionary *)params done:(JFDone)done;
 - (void)POST:(NSString *)path params:(NSDictionary *)params body:(id)body done:(JFDone)done;
 - (void)DELETE:(NSString *)path params:(NSDictionary *)params done:(JFDone)done;
@@ -51,6 +58,48 @@ typedef void (^JFDone)(id json, NSError *error);
 @end
 
 NSString *JFErrorText(NSError *e);
+
+// ---- profiles ----------------------------------------------------------------
+// One profile per signed-in account per server. Kept in
+// /var/mobile/Library/Preferences/org.jellyfin.atv3.accounts.json.
+extern NSString *const JFAccountChanged;      // posted when the active profile changes
+
+@interface JFAccount : NSObject
+@property (nonatomic, copy) NSString *key;            // the user's Id (unique across servers)
+@property (nonatomic, copy) NSString *baseURL, *serverId, *serverName, *userId, *userName, *token, *deviceId, *imageTag, *pinHash;
+@property (nonatomic) NSTimeInterval lastUsed;
+@property (nonatomic) NSInteger avatarColor;          // palette entry for the drawn avatar
+@property (nonatomic) BOOL needsSignIn;               // the server rejected the token (not saved)
+- (BOOL)hasPin;
+- (BOOL)checkPin:(NSString *)pin;
+- (void)setPin:(NSString *)pin;                       // nil removes it; call -[JFAccounts save] after
+- (NSURL *)avatarURL:(CGFloat)px;                     // nil when the account has no picture
+@end
+
+@interface JFAccounts : NSObject
++ (JFAccounts *)shared;
+@property (nonatomic, readonly) NSArray *all;         // JFAccount, in the order they were added
+@property (nonatomic, readonly) JFAccount *active;    // nil on the switcher
+// Prepare JFAPI for a sign-in that will become a new profile: no session, a fresh DeviceId.
+- (void)beginAddWithBase:(NSString *)baseURL serverName:(NSString *)name;
+// Turns an AuthenticationResult into a profile (or refreshes the existing one for that user).
+- (JFAccount *)addFromAuth:(NSDictionary *)auth;
+- (void)activate:(JFAccount *)account;
+- (void)deactivate;                                   // stops music, the remote-control link and the session
+- (void)remove:(JFAccount *)account;                  // also signs it out on its server
+- (void)save;
+- (void)refresh:(void (^)(void))done;                 // names, pictures and revoked tokens, from each server
+@end
+
+// ---- remote control ----------------------------------------------------------
+// Keeps a WebSocket open to the active profile's server so the dashboard (and other
+// clients) can pause, seek, stop and send messages to this Apple TV.
+@interface JFRemote : NSObject
++ (JFRemote *)shared;
+- (void)start;                    // for JFAPI's current session
+- (void)stop;
+@property (nonatomic, readonly) BOOL connected;
+@end
 
 // ---- item helpers (items are BaseItemDto dictionaries) -----------------------
 typedef NS_ENUM(NSInteger, JFTileStyle) { JFTilePoster, JFTileThumb, JFTileSquare, JFTileAction };
@@ -211,8 +260,41 @@ NSDictionary *JFLastVideo(void);              // nil if none (or another user's)
 void JFClearLastVideo(void);
 JFPlayer *JFResumeLastVideo(void);            // nil if none
 
+// Remote control hooks: the player on screen, if any, takes Playstate commands.
+JFPlayer *JFActivePlayer(void);
+@interface JFPlayer (Remote)
+- (void)jfRemotePause:(NSNumber *)pause;      // nil toggles
+- (void)jfRemoteSeek:(double)seconds;
+- (void)jfRemoteSeekBy:(double)delta;
+- (void)jfRemoteNext;                         // next episode, if there is one
+- (void)jfRemoteStop;
+@end
+
+// ---- profiles UI -------------------------------------------------------------
+// "Who's watching?": the appliance's first screen.
+@interface JFProfiles : JFScreen
+@end
+// Make the profile current and open its Home, from anywhere on the stack.
+void JFOpenProfile(JFScreen *from, JFAccount *account);
+// Back to the switcher (pops everything above it).
+void JFShowProfiles(JFScreen *from);
+// Drawn stand-in for an account without a picture: coloured square, initial.
+#define JFAvatarColorCount 12
+UIImage *JFAvatarImage(NSString *name, NSInteger color, CGSize px, CGFloat radius);
+
+typedef NS_ENUM(NSInteger, JFPinMode) { JFPinVerify, JFPinNew };
+@interface JFPinPad : JFScreen
+// Verify: done is called with the PIN once the account accepts it.
+// New: asks twice; done gets the PIN once both entries match.
+- (instancetype)initWithTitle:(NSString *)title account:(JFAccount *)account mode:(JFPinMode)mode
+                         done:(void (^)(NSString *pin))done;
+@end
+// Set, change or remove a profile's PIN (asks for the current one first).
+JFScreen *JFPinSettingsScreen(JFAccount *account);
+
 // ---- flows -------------------------------------------------------------------
 JFScreen *JFScreenForItem(NSDictionary *item);    // nil if unsupported
-JFScreen *JFLoginScreen(void (^done)(void));
+JFScreen *JFLoginScreen(void);                    // choose a server, then sign in: adds a profile
+JFScreen *JFSignInScreen(void);                   // sign in to JFAPI's current baseURL
 JFScreen *JFSettingsScreen(void);
 NSString *JFBitrateName(NSInteger bps);

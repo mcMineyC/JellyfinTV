@@ -241,7 +241,7 @@ JFScreen *JFScreenForItem(NSDictionary *item) {
     if (!api.signedIn) {
         [self jfClear];
         _who.text = @"";
-        [self jfNotice:@"Welcome to Jellyfin\n\nPress Select to connect to your server."];
+        [self jfNotice:@"No profile is selected.\n\nPress Select to choose one."];
         return;
     }
     _who.text = [NSString stringWithFormat:@"%@  ·  %@", api.userName ?: @"", api.serverName ?: @""];
@@ -348,6 +348,7 @@ JFScreen *JFScreenForItem(NSDictionary *item) {
         add(key, [NSString stringWithFormat:@"Latest in %@", JFStr(v[@"Name"])], data[key], music ? JFTileSquare : JFTilePoster);
     }
     add(@"actions", @"More", @[@{@"Name": @"Search", @"_action": @"search"},
+                               @{@"Name": @"Switch Profile", @"_action": @"profiles"},
                                @{@"Name": @"Settings", @"_action": @"settings"}], JFTileAction);
 
     CGFloat y = JFP(8), width = _scroller.bounds.size.width;
@@ -404,9 +405,10 @@ JFScreen *JFScreenForItem(NSDictionary *item) {
 }
 
 // Leave the app: pop past beigelist's category wrapper straight to the main menu.
-// Music stops too, since nothing outside the app could pause it.
+// Music stops too, since nothing outside the app could pause it, and so does the
+// remote-control link (the session would otherwise look controllable from the dashboard).
 - (void)jfExit {
-    [[JFMusic shared] stop];
+    [[JFAccounts shared] deactivate];
     BRControllerStack *stack = [self stack];
     NSArray *cs = [stack controllers];
     NSUInteger i = [cs indexOfObject:self];
@@ -424,7 +426,7 @@ JFScreen *JFScreenForItem(NSDictionary *item) {
     JFAPI *api = [JFAPI shared];
     if (key == JFKeyMenu) { [self jfExit]; return YES; }
     if (!api.signedIn) {
-        if (key == JFKeySelect) { [self jfPush:JFLoginScreen(nil)]; return YES; }
+        if (key == JFKeySelect) { JFShowProfiles(self); return YES; }
         return NO;
     }
     if (_barFocus && !_bar.hidden && _bar.jfVideo) {
@@ -469,6 +471,7 @@ JFScreen *JFScreenForItem(NSDictionary *item) {
             NSDictionary *item = cur.items[cur.col];
             NSString *action = item[@"_action"];
             if ([action isEqualToString:@"settings"]) { [self jfPush:JFSettingsScreen()]; return YES; }
+            if ([action isEqualToString:@"profiles"]) { JFShowProfiles(self); return YES; }
             if ([action isEqualToString:@"search"]) {
                 __weak JFHome *me = self;
                 [self jfPush:[[JFKeyboard alloc] initWithTitle:@"Search" text:@"" secure:NO done:^(NSString *text) {

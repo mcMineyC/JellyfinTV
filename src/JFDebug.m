@@ -5,7 +5,7 @@
 //   key <action>    press+release a remote action (BRRemoteAction code)
 //   hold <action> <seconds>
 //   wait <seconds>
-//   open            push the Jellyfin home screen
+//   open            push the Jellyfin profile switcher
 //   stack           log the controller stack
 // tools/drive.sh wraps this from the Mac.
 
@@ -73,7 +73,7 @@ static void JFDbgRun(NSArray *lines, NSUInteger i) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, s * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ JFDbgPost(a, 0); });
             delay = s + 0.3;
         } else if ([c isEqualToString:@"wait"] && w.count > 1) delay = [w[1] doubleValue];
-        else if ([c isEqualToString:@"open"]) [JFDbgStack() pushController:[[JFHome alloc] init]];
+        else if ([c isEqualToString:@"open"]) [JFDbgStack() pushController:[[JFProfiles alloc] init]];
         else if ([c isEqualToString:@"vframe"]) [[NSNotificationCenter defaultCenter] postNotificationName:@"JFDebugVideoFrame" object:nil];
         else if ([c isEqualToString:@"stack"]) JFLog(@"dbg stack %@", [JFDbgStack() controllers]);
         else if (c.length) JFLog(@"dbg unknown command %@", lines[i]);

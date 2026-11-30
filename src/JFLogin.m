@@ -2,27 +2,17 @@
 
 #import "JF.h"
 
-static void JFPopToHome(JFScreen *from) {
-    BRControllerStack *stack = [from stack];
-    for (id c in [stack controllers]) {
-        if ([c isKindOfClass:[JFHome class]]) { [stack popToController:c]; return; }
-    }
-    [from jfPop];
-}
-
+// A successful sign-in becomes a profile (or refreshes the one for that user), which opens.
 static void JFFinishAuth(JFScreen *from, id json, NSError *error) {
     NSDictionary *d = [json isKindOfClass:[NSDictionary class]] ? json : nil;
-    NSString *token = JFStr(d[@"AccessToken"]), *uid = JFStr(d[@"User"][@"Id"]);
-    if (!token.length || !uid.length) {
+    JFAccount *a = d ? [[JFAccounts shared] addFromAuth:d] : nil;
+    if (!a) {
         [from jfBusy:NO];
         [from jfToast:error ? JFErrorText(error) : @"Sign-in failed."];
         return;
     }
-    JFAPI *api = [JFAPI shared];
-    api.token = token; api.userId = uid; api.userName = JFStr(d[@"User"][@"Name"]);
-    [api save];
-    JFLog(@"signed in as %@", api.userName);
-    JFPopToHome(from);
+    JFLog(@"signed in as %@", a);
+    JFOpenProfile(from, a);
 }
 
 // ---- Quick Connect -----------------------------------------------------------
@@ -80,7 +70,7 @@ static void JFPasswordSignIn(JFScreen *from, NSString *user) {
     }]];
 }
 
-static JFScreen *JFSignInScreen(void) {
+JFScreen *JFSignInScreen(void) {
     JFAPI *api = [JFAPI shared];
     JFMenu *m = [[JFMenu alloc] initWithTitle:[NSString stringWithFormat:@"Sign in to %@", api.serverName.length ? api.serverName : @"Jellyfin"]];
     __weak JFMenu *menu = m;
@@ -115,7 +105,7 @@ static JFScreen *JFSignInScreen(void) {
     return m;
 }
 
-JFScreen *JFLoginScreen(void (^done)(void)) {
+JFScreen *JFLoginScreen(void) {
     JFMenu *m = [[JFMenu alloc] initWithTitle:@"Connect to Server"];
     __weak JFMenu *menu = m;
     NSMutableArray *found = [NSMutableArray array];
@@ -127,9 +117,7 @@ JFScreen *JFLoginScreen(void (^done)(void)) {
         [[JFAPI shared] probeServer:address done:^(NSString *base, NSString *name, NSError *error) {
             [mm jfBusy:NO];
             if (!base) { [mm jfToast:[NSString stringWithFormat:@"Couldn't connect to %@\n%@", address, JFErrorText(error)]]; return; }
-            JFAPI *api = [JFAPI shared];
-            api.baseURL = base; api.serverName = name; api.token = nil; api.userId = nil;
-            [api save];
+            [[JFAccounts shared] beginAddWithBase:base serverName:name];
             JFLog(@"server %@ (%@)", base, name);
             [mm jfPush:JFSignInScreen()];
         }];
@@ -138,9 +126,14 @@ JFScreen *JFLoginScreen(void (^done)(void)) {
         NSMutableArray *items = [NSMutableArray array];
         for (NSDictionary *s in found)
             [items addObject:[JFMenuItem title:s[@"name"] value:s[@"address"] action:^{ connect(s[@"address"]); }]];
-        NSString *last = [JFAPI shared].baseURL;
-        if (last.length && ![[found valueForKey:@"address"] containsObject:last])
-            [items addObject:[JFMenuItem title:@"Last used server" value:last action:^{ connect(last); }]];
+        // Servers other profiles already use, for adding another account on one of them.
+        NSMutableSet *listed = [NSMutableSet setWithArray:[found valueForKey:@"address"]];
+        for (JFAccount *acct in [JFAccounts shared].all) {
+            if ([listed containsObject:acct.baseURL]) continue;
+            [listed addObject:acct.baseURL];
+            NSString *base = acct.baseURL;
+            [items addObject:[JFMenuItem title:acct.serverName ?: base value:base action:^{ connect(base); }]];
+        }
         [items addObject:[JFMenuItem title:@"Enter server address…" value:@"" action:^{
             [menu jfPush:[[JFKeyboard alloc] initWithTitle:@"Server address (e.g. 192.168.1.10)" text:@"" secure:NO done:^(NSString *text) {
                 if (text.length) dispatch_async(dispatch_get_main_queue(), ^{ connect(text); });
@@ -173,8 +166,9 @@ JFScreen *JFSettingsScreen(void) {
     m.jfFooter = [NSString stringWithFormat:@"Jellyfin for Apple TV 3  ·  v%@\n%@", JF_VERSION, [JFAPI shared].baseURL ?: @""];
     m.jfItemsBlock = ^NSArray *{
         JFAPI *api = [JFAPI shared];
+        JFAccount *acct = [JFAccounts shared].active;
         NSArray *rates = @[@2000000, @4000000, @8000000, @12000000, @20000000, @40000000];
-        return @[
+        NSMutableArray *items = [NSMutableArray arrayWithArray:@[
             [JFMenuItem title:@"Maximum quality" value:JFBitrateName(api.maxBitrate) action:^{
                 NSUInteger i = [rates indexOfObject:@(api.maxBitrate)];
                 api.maxBitrate = [rates[(i == NSNotFound ? 4 : (i + 1) % rates.count)] integerValue];
@@ -186,12 +180,33 @@ JFScreen *JFSettingsScreen(void) {
             [JFMenuItem title:@"Direct play compatible files" value:api.directPlay ? @"On" : @"Off (always transcode)" action:^{
                 api.directPlay = !api.directPlay; [api save];
             }],
-            [JFMenuItem title:@"Signed in as" value:api.userName ?: @"" action:nil],
-            [JFMenuItem title:@"Sign out" value:@"" action:^{
-                [[JFAPI shared] signOut];
-                JFMenu *mm = menu; if (mm) JFPopToHome(mm);
+            [JFMenuItem title:@"Remote control" value:[JFRemote shared].connected ? @"Connected" : @"Not connected" action:^{
+                [[JFRemote shared] start];
             }],
-        ];
+        ]];
+        if (acct) [items addObjectsFromArray:@[
+            [JFMenuItem title:@"Profile" value:[NSString stringWithFormat:@"%@  ·  %@", acct.userName, acct.serverName ?: acct.baseURL] action:nil],
+            [JFMenuItem title:@"Profile PIN" value:acct.hasPin ? @"On  ›" : @"Off  ›" action:^{
+                [menu jfPush:JFPinSettingsScreen(acct)];
+            }],
+            [JFMenuItem title:@"Switch profile" value:@"›" action:^{ JFMenu *mm = menu; if (mm) JFShowProfiles(mm); }],
+            [JFMenuItem title:@"Sign out and remove profile" value:@"" action:^{
+                JFMenu *mm = menu; if (!mm) return;
+                JFMenu *c = [[JFMenu alloc] initWithTitle:[NSString stringWithFormat:@"Remove %@?", acct.userName]];
+                c.jfFooter = @"This signs the profile out of its server. You can add it again later.";
+                __weak JFMenu *wc = c;
+                c.jfItemsBlock = ^NSArray *{
+                    return @[[JFMenuItem title:@"Remove" value:@"" action:^{
+                                 JFMenu *cc = wc; if (!cc) return;
+                                 [[JFAccounts shared] remove:acct];
+                                 JFShowProfiles(cc);
+                             }],
+                             [JFMenuItem title:@"Cancel" value:@"" action:^{ [wc jfPop]; }]];
+                };
+                [mm jfPush:c];
+            }],
+        ]];
+        return items;
     };
     return m;
 }

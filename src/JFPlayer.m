@@ -7,30 +7,46 @@
 static void *kJFItemCtx = &kJFItemCtx;
 
 // ---- last video --------------------------------------------------------------
+// One per profile, keyed by the profile's user Id: {userId: {item, position, ...}}.
 // JSON rather than a plist: item dictionaries come from the server and can hold nulls.
 #define JF_LAST_VIDEO @"/var/mobile/Library/Preferences/org.jellyfin.atv3.lastvideo.json"
 NSString *const JFVideoChanged = @"JFVideoChanged";
-static NSDictionary *gJFLastVideo;
-static BOOL gJFLastVideoLoaded;
+static NSMutableDictionary *gJFLastVideos;
 
-NSDictionary *JFLastVideo(void) {
-    if (!gJFLastVideoLoaded) {
-        gJFLastVideoLoaded = YES;
+static NSMutableDictionary *JFLastVideos(void) {
+    if (!gJFLastVideos) {
+        gJFLastVideos = [NSMutableDictionary dictionary];
         NSData *d = [NSData dataWithContentsOfFile:JF_LAST_VIDEO];
         id j = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
-        if ([j isKindOfClass:[NSDictionary class]] && [j[@"item"] isKindOfClass:[NSDictionary class]]) gJFLastVideo = j;
+        if ([j isKindOfClass:[NSDictionary class]] && [j[@"item"] isKindOfClass:[NSDictionary class]]) {
+            if (JFStr(j[@"userId"]).length) gJFLastVideos[JFStr(j[@"userId"])] = j;   // the pre-profiles file: one video
+        } else if ([j isKindOfClass:[NSDictionary class]]) {
+            [j enumerateKeysAndObjectsUsingBlock:^(id k, id v, BOOL *stop) {
+                if ([v isKindOfClass:[NSDictionary class]] && [v[@"item"] isKindOfClass:[NSDictionary class]]) gJFLastVideos[k] = v;
+            }];
+        }
     }
+    return gJFLastVideos;
+}
+
+NSDictionary *JFLastVideo(void) {
     NSString *uid = [JFAPI shared].userId;
-    if (!gJFLastVideo || !uid.length || ![JFStr(gJFLastVideo[@"userId"]) isEqualToString:uid]) return nil;
-    return gJFLastVideo;
+    return uid.length ? JFLastVideos()[uid] : nil;
 }
 
 static void JFStoreLastVideo(NSDictionary *v) {
-    BOOL changed = !!v != !!gJFLastVideo ||
-                   ![JFStr(v[@"item"][@"Id"]) isEqualToString:JFStr(gJFLastVideo[@"item"][@"Id"])];
-    gJFLastVideo = v; gJFLastVideoLoaded = YES;
-    if (v) {
-        NSData *d = [NSJSONSerialization dataWithJSONObject:v options:0 error:nil];
+    NSString *uid = [JFAPI shared].userId;
+    if (!uid.length) return;
+    NSMutableDictionary *all = JFLastVideos();
+    NSDictionary *old = all[uid];
+    BOOL changed = !!v != !!old || ![JFStr(v[@"item"][@"Id"]) isEqualToString:JFStr(old[@"item"][@"Id"])];
+    if (v) all[uid] = v; else [all removeObjectForKey:uid];
+    // Drop videos of profiles that no longer exist.
+    NSMutableSet *keep = [NSMutableSet setWithArray:[[JFAccounts shared].all valueForKey:@"key"]];
+    [keep addObject:uid];
+    for (NSString *k in all.allKeys) if (![keep containsObject:k]) [all removeObjectForKey:k];
+    if (all.count) {
+        NSData *d = [NSJSONSerialization dataWithJSONObject:all options:0 error:nil];
         if (![d writeToFile:JF_LAST_VIDEO atomically:YES]) JFLog(@"could not write %@", JF_LAST_VIDEO);
     } else {
         [[NSFileManager defaultManager] removeItemAtPath:JF_LAST_VIDEO error:NULL];
@@ -38,11 +54,15 @@ static void JFStoreLastVideo(NSDictionary *v) {
     if (changed) [[NSNotificationCenter defaultCenter] postNotificationName:JFVideoChanged object:nil];
 }
 
-void JFClearLastVideo(void) { if (gJFLastVideo || !gJFLastVideoLoaded) JFStoreLastVideo(nil); }
+void JFClearLastVideo(void) { if (JFLastVideo()) JFStoreLastVideo(nil); }
 
 @interface JFPlayer ()
 - (void)jfSetBitrate:(NSInteger)bps;
 @end
+
+// The player currently open (it takes remote-control commands), if any.
+static __weak JFPlayer *gJFActivePlayer;
+JFPlayer *JFActivePlayer(void) { return gJFActivePlayer; }
 
 JFPlayer *JFResumeLastVideo(void) {
     NSDictionary *v = JFLastVideo();
@@ -179,6 +199,7 @@ JFPlayer *JFResumeLastVideo(void) {
 
 - (void)jfAppear:(BOOL)first {
     if (first) {
+        gJFActivePlayer = self;
         [[JFMusic shared] stop];
         NSError *e = nil;
         [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback error:&e];
@@ -432,6 +453,7 @@ JFPlayer *JFResumeLastVideo(void) {
     }
     [self jfSaveSession];
     _stopped = YES;
+    if (gJFActivePlayer == self) gJFActivePlayer = nil;
     [_tick invalidate]; _tick = nil;
     [self jfStopRemote];
     [self jfTeardownPlayer];
@@ -658,6 +680,36 @@ JFPlayer *JFResumeLastVideo(void) {
     };
     m.jfFooter = [NSString stringWithFormat:@"Now playing via %@", _playLabel ?: _playMethod ?: @"—"];
     [self jfPush:m];
+}
+
+// ---- remote control (JFRemote) ----
+- (void)jfRemotePause:(NSNumber *)pause {
+    if (!_player || !_started || _ended) return;
+    if (!pause || pause.boolValue != _paused) [self jfTogglePause];
+}
+
+- (void)jfRemoteSeek:(double)seconds {
+    if (!_player || !_started || _duration <= 0) return;
+    _seekTarget = MAX(0, MIN(_duration - 5, seconds));
+    _seeking = YES; _ended = NO;
+    [self jfShowOverlay:1e9];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(jfCommitSeek) object:nil];
+    [self jfCommitSeek];
+}
+
+- (void)jfRemoteSeekBy:(double)delta { [self jfRemoteSeek:(_seeking ? _seekTarget : [self jfPosition]) + delta]; }
+
+- (void)jfRemoteNext {
+    if (!_started || _ended) return;
+    _ended = YES;      // as if the episode had finished, without marking it played
+    [self jfPlayNextOrClose];
+}
+
+- (void)jfRemoteStop {
+    // Close the options menu too, if it's open over the player.
+    BRControllerStack *stack = [self stack];
+    if ([stack peekController] != self) [stack popToController:self];
+    [self jfPop];
 }
 
 // ---- keys ----
