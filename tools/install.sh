@@ -1,12 +1,18 @@
 #!/bin/sh
-# Copy the built appliance to the Apple TV and restart its UI.
+# Copy the appliance to the Apple TV and restart its UI.
+#   tools/install.sh <ip> [dir]   dir holds JellyfinTV.frappliance (default: build/,
+#                                 or e.g. where a downloaded release was unpacked)
 set -e
-IP="$1"; [ -n "$IP" ] || { echo "usage: $0 <ip>" >&2; exit 1; }
+IP="$1"; [ -n "$IP" ] || { echo "usage: $0 <ip> [dir containing JellyfinTV.frappliance]" >&2; exit 1; }
+SRC=""
+if [ -n "$2" ]; then SRC="$(cd "$2" && pwd)"; fi
 cd "$(dirname "$0")/.."
+SRC="${SRC:-build}"
 NAME=JellyfinTV
+[ -d "$SRC/$NAME.frappliance" ] || { echo "no $NAME.frappliance in $SRC" >&2; exit 1; }
 KEY=com.apple.frontrow.appliance.jellyfintv
 DEST=/Applications/AppleTV.app/Appliances
-COPYFILE_DISABLE=1 tar -C build -cf - $NAME.frappliance | tools/atv.sh "$IP" "
+COPYFILE_DISABLE=1 tar -C "$SRC" -cf - $NAME.frappliance | tools/atv.sh "$IP" "
   set -e
   mkdir -p $DEST && rm -rf $DEST/$NAME.frappliance && tar -C $DEST -xf - 
   chown -R root:wheel $DEST/$NAME.frappliance

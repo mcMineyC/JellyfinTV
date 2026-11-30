@@ -13,27 +13,55 @@ It is an Objective-C `.frappliance` that runs inside the Apple TV's own UI proce
 - Playback features: resume, seeking (hold to accelerate), audio/subtitle/quality switching mid-stream, auto-play of the next episode, progress and watched state reported to the server, and the screensaver held off during playback.
 - Music: browse a music library by Albums, Artists, Genres or Playlists, or Shuffle All. Album and playlist pages have Play, Shuffle and Instant Mix. Now Playing has a queue with shuffle and repeat. Music keeps playing while you browse, and a now-playing bar is pinned under the header on Home while it does (press Up from the top row to reach it). Starting a video or leaving the app stops the music. MP3, AAC, ALAC and WAV stream as-is. FLAC, Opus, Vorbis and other formats are converted to AAC by the server.
 
-## Build
+## Install
 
-Requires the Xcode Command Line Tools and `ldid` (`brew install ldid`). The Apple SDK isn't kept in the repository. `tools/setup-sdk.sh` downloads the iOS 9.3 SDK from [theos/sdks](https://github.com/theos/sdks) into `vendor/sdk` and patches its stubs so the modern linker accepts them for armv7. That only has to be done once.
+[![Build](https://github.com/mcMineyC/JellyfinTV/actions/workflows/build.yml/badge.svg)](https://github.com/mcMineyC/JellyfinTV/actions/workflows/build.yml)
+
+The Apple TV must be jailbroken with Blackb0x and have:
+
+- SSH (Blackb0x default login: `root` / `alpine`; set `ATV_PASSWORD` if you changed it)
+- beigelist, which Kodi's package already installs
+
+You also need a Mac or Linux computer on the same network, with `ssh` and `git`.
+
+### From a prebuilt download
+
+1. Download `JellyfinTV.frappliance.tar.gz`:
+   - **Release:** from the [latest release](https://github.com/mcMineyC/JellyfinTV/releases/latest).
+   - **Newest build:** from the latest successful run of the [Build workflow](https://github.com/mcMineyC/JellyfinTV/actions/workflows/build.yml). It's under "Artifacts", and you must be signed in to GitHub. GitHub wraps it in a zip, so unzip that first.
+2. Get the install scripts, unpack the download, and install:
+
+   ```
+   git clone https://github.com/mcMineyC/JellyfinTV.git
+   cd JellyfinTV
+   mkdir -p dl && tar -xzf ~/Downloads/JellyfinTV.frappliance.tar.gz -C dl
+   tools/install.sh <apple-tv-ip> dl
+   ```
+
+   `tools/install.sh` copies the appliance into `AppleTV.app/Appliances` and installs its main-menu icon. Then it restarts the Apple TV's UI, and **Jellyfin** appears on the main menu. The box runs an old OpenSSH, and the script turns on the legacy key algorithms it needs.
+
+To update, repeat with a newer download. To remove the app: `make uninstall IP=<apple-tv-ip>`.
+
+### From source
+
+This needs a Mac with the Xcode Command Line Tools and `ldid` (`brew install ldid`). The Apple SDK isn't kept in the repository. `tools/setup-sdk.sh` downloads the iOS 9.3 SDK from [theos/sdks](https://github.com/theos/sdks) into `vendor/sdk`, and patches its stubs so the modern linker accepts them for armv7. That only has to be done once.
 
 ```
 tools/setup-sdk.sh
-make
+make                             # builds build/JellyfinTV.frappliance
+make install IP=<apple-tv-ip>    # copies the appliance, sets the icon, restarts the Apple TV UI
+make log IP=<apple-tv-ip>        # follow the app log
+make uninstall IP=<apple-tv-ip>
 ```
 
 `vendor/AppleTV-ExportPatch` is a submodule containing runtime header dumps of BackRow and the other Apple TV frameworks. It's reference material for `src/BackRow.h` and isn't needed to build (`git submodule update --init` fetches it).
 
-This produces `build/JellyfinTV.frappliance`.
+### Continuous builds
 
-## Install
-
-The box needs SSH (Blackb0x default: `root` / `alpine`, or set `ATV_PASSWORD`) and beigelist, which Kodi's package already installs.
+`.github/workflows/build.yml` builds the app on every push to `main`, on pull requests, and on manual runs. It runs on a macOS runner, the same way as above, with the patched SDK cached between runs. Each run uploads `JellyfinTV.frappliance.tar.gz` as an artifact. Pushing a `v*` tag also creates a GitHub release for that tag and attaches the build to it:
 
 ```
-make install IP=<apple-tv-ip>    # copies the appliance, sets the icon, restarts the Apple TV UI
-make log IP=<apple-tv-ip>        # follow the app log
-make uninstall IP=<apple-tv-ip>
+git tag v1.1.0 && git push origin v1.1.0
 ```
 
 ## Remote

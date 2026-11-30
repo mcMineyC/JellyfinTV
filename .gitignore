@@ -11,3 +11,6 @@ tv-mount/
 
 # The earlier XML (index.xml) version of the app, superseded by the native appliance
 JellyfinTV.appliance/
+
+# Downloaded builds unpacked for tools/install.sh
+dl/
