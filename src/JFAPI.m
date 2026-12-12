@@ -24,17 +24,9 @@ NSString *JFErrorText(NSError *e) {
     return e.localizedDescription ?: @"Network error";
 }
 
-static NSString *JFEnc(id v) {
-    static NSCharacterSet *allowed; static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        allowed = [NSCharacterSet characterSetWithCharactersInString:
-                   @"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"];
-    });
-    return [JFStr(v) stringByAddingPercentEncodingWithAllowedCharacters:allowed];
-}
-
 @implementation JFAPI {
-    NSURLSession *_session;
+    FRKHTTPClient *_http;         // framework/Net: JSON over HTTP
+    FRKSettings *_settings;       // framework/Storage: the global settings plist
 }
 
 + (JFAPI *)shared {
@@ -45,22 +37,25 @@ static NSString *JFEnc(id v) {
 
 - (instancetype)init {
     if ((self = [super init])) {
-        NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-        cfg.timeoutIntervalForRequest = 20;
-        cfg.HTTPMaximumConnectionsPerHost = 4;
-        cfg.URLCache = nil;
-        _session = [NSURLSession sessionWithConfiguration:cfg];
+        _http = [[FRKHTTPClient alloc] init];
+        _http.errorDomain = @"JFHTTP";      // JFErrorText and the 401 checks key on this domain
 
         // The session itself is no longer kept here: JFAccounts owns the profiles and
-        // fills the session in. Old single-account fields are left for its migration.
-        NSDictionary *p = [NSDictionary dictionaryWithContentsOfFile:JF_PREFS] ?: @{};
-        _legacyDeviceId = p[@"deviceId"];
-        if (!_legacyDeviceId.length) _legacyDeviceId = [[[NSUUID UUID] UUIDString] lowercaseString];
+        // fills the session in. Old single-account fields are left for its migration, so
+        // only the keys registered below are written back (knownKeysOnly).
+        _settings = [[FRKSettings alloc] initWithPath:JF_PREFS];
+        _settings.autosave = NO;
+        _settings.knownKeysOnly = YES;
+        [_settings registerDefaults:@{@"deviceId": @"", @"maxBitrate": @20000000, @"surround": @NO,
+                                      @"directPlay": @YES, @"lockExit": @NO}];
+        NSString *stored = [_settings stringForKey:@"deviceId"];
+        _legacyDeviceId = stored.length ? stored : [[[NSUUID UUID] UUIDString] lowercaseString];
         _deviceId = _legacyDeviceId;
-        _maxBitrate = [p[@"maxBitrate"] integerValue] ?: 20000000;
-        _surround = p[@"surround"] ? [p[@"surround"] boolValue] : NO;
-        _directPlay = p[@"directPlay"] ? [p[@"directPlay"] boolValue] : YES;
-        if (!p[@"deviceId"]) [self save];
+        _maxBitrate = [_settings integerForKey:@"maxBitrate"] ?: 20000000;
+        _surround = [_settings boolForKey:@"surround"];
+        _directPlay = [_settings boolForKey:@"directPlay"];
+        _lockExit = [_settings boolForKey:@"lockExit"];
+        if (!stored.length) [self save];
     }
     return self;
 }
@@ -68,12 +63,12 @@ static NSString *JFEnc(id v) {
 - (BOOL)signedIn { return _baseURL.length && _token.length && _userId.length; }
 
 - (void)save {
-    NSMutableDictionary *p = [NSMutableDictionary dictionary];
-    p[@"deviceId"] = _legacyDeviceId;
-    p[@"maxBitrate"] = @(_maxBitrate);
-    p[@"surround"] = @(_surround);
-    p[@"directPlay"] = @(_directPlay);
-    if (![p writeToFile:JF_PREFS atomically:YES]) JFLog(@"could not write %@", JF_PREFS);
+    [_settings setObject:_legacyDeviceId forKey:@"deviceId"];
+    [_settings setInteger:_maxBitrate forKey:@"maxBitrate"];
+    [_settings setBool:_surround forKey:@"surround"];
+    [_settings setBool:_directPlay forKey:@"directPlay"];
+    [_settings setBool:_lockExit forKey:@"lockExit"];
+    [_settings save];     // drops the pre-profile session keys, as before
 }
 
 - (void)clearSession {
@@ -92,13 +87,7 @@ static NSString *JFEnc(id v) {
 - (NSString *)authHeader { return [self authHeaderForToken:_token deviceId:_deviceId]; }
 
 static NSString *JFURL(NSString *base, NSString *path, NSDictionary *params) {
-    NSMutableString *u = [NSMutableString stringWithFormat:@"%@%@", base ?: @"", path];
-    __block BOOL first = [path rangeOfString:@"?"].location == NSNotFound;
-    [params enumerateKeysAndObjectsUsingBlock:^(id k, id v, BOOL *stop) {
-        [u appendFormat:@"%@%@=%@", first ? @"?" : @"&", JFEnc(k), JFEnc(v)];
-        first = NO;
-    }];
-    return u;
+    return [FRKHTTPClient urlWithBase:base path:path params:params];
 }
 
 - (NSString *)urlFor:(NSString *)path params:(NSDictionary *)params { return JFURL(_baseURL, path, params); }
@@ -119,28 +108,7 @@ static NSString *JFURL(NSString *base, NSString *path, NSDictionary *params) {
         if (done) done(nil, [NSError errorWithDomain:@"JF" code:1 userInfo:@{NSLocalizedDescriptionKey: @"Invalid server address"}]);
         return;
     }
-    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
-    req.HTTPMethod = method;
-    req.timeoutInterval = timeout;
-    [req setValue:auth forHTTPHeaderField:@"Authorization"];
-    [req setValue:@"application/json" forHTTPHeaderField:@"Accept"];
-    if (body) {
-        req.HTTPBody = [NSJSONSerialization dataWithJSONObject:body options:0 error:NULL];
-        [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
-    }
-    [[_session dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
-        id json = nil;
-        NSInteger status = [(NSHTTPURLResponse *)resp statusCode];
-        if (!err && (status < 200 || status >= 300)) {
-            err = [NSError errorWithDomain:@"JFHTTP" code:status userInfo:nil];
-            JFLog(@"HTTP %ld %@ %@", (long)status, method, url.path);
-        } else if (err) {
-            JFLog(@"net error %@ %@: %@", method, url.path, err.localizedDescription);
-        } else if (data.length) {
-            json = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
-        }
-        if (done) dispatch_async(dispatch_get_main_queue(), ^{ done(json, err); });
-    }] resume];
+    [_http request:method url:urlString headers:@{@"Authorization": auth ?: @""} body:body timeout:timeout done:done];
 }
 
 - (void)GET:(NSString *)path params:(NSDictionary *)params done:(JFDone)done {
@@ -193,34 +161,15 @@ static NSString *JFURL(NSString *base, NSString *path, NSDictionary *params) {
 
 // ---- discovery ---------------------------------------------------------------
 - (void)discover:(void (^)(NSString *, NSString *))found {
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-        if (s < 0) return;
-        int yes = 1;
-        setsockopt(s, SOL_SOCKET, SO_BROADCAST, &yes, sizeof(yes));
-        struct timeval tv = { .tv_sec = 1, .tv_usec = 0 };
-        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-        struct sockaddr_in to = { 0 };
-        to.sin_len = sizeof(to); to.sin_family = AF_INET; to.sin_port = htons(7359);
-        to.sin_addr.s_addr = INADDR_BROADCAST;
-        const char *msg = "who is JellyfinServer?";
-        NSMutableSet *seen = [NSMutableSet set];
-        for (int round = 0; round < 4; round++) {
-            sendto(s, msg, strlen(msg), 0, (struct sockaddr *)&to, sizeof(to));
-            for (;;) {
-                char buf[2048];
-                ssize_t n = recv(s, buf, sizeof(buf), 0);
-                if (n <= 0) break;
-                NSDictionary *j = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:buf length:n] options:0 error:NULL];
-                if (![j isKindOfClass:[NSDictionary class]]) continue;
-                NSString *addr = JFStr(j[@"Address"]), *name = JFStr(j[@"Name"]);
-                if (!addr.length || [seen containsObject:addr]) continue;
-                [seen addObject:addr];
-                dispatch_async(dispatch_get_main_queue(), ^{ found(addr, name); });
-            }
-        }
-        close(s);
-    });
+    NSMutableSet *seen = [NSMutableSet set];     // main queue only: FRKDiscovery calls back there
+    [FRKDiscovery broadcast:@"who is JellyfinServer?" port:7359 rounds:4 found:^(NSData *reply) {
+        NSDictionary *j = [NSJSONSerialization JSONObjectWithData:reply options:0 error:NULL];
+        if (![j isKindOfClass:[NSDictionary class]]) return;
+        NSString *addr = JFStr(j[@"Address"]), *name = JFStr(j[@"Name"]);
+        if (!addr.length || [seen containsObject:addr]) return;
+        [seen addObject:addr];
+        found(addr, name);
+    }];
 }
 
 // ---- device profile ----------------------------------------------------------

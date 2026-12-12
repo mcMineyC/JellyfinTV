@@ -170,6 +170,32 @@ static CALayer *JFLockBadge(CGFloat size) {
 @end
 
 // ---- navigation --------------------------------------------------------------
+// Leave the app: pop past beigelist's category wrapper straight to the main menu. Music
+// stops too, and so does the remote-control link (the session would otherwise look
+// controllable from the dashboard). Works from any screen above the switcher.
+void JFExitApp(JFScreen *from) {
+    [[JFAccounts shared] deactivate];
+    BRControllerStack *stack = [from stack];
+    NSArray *cs = [stack controllers];
+    NSUInteger i = [cs indexOfObject:from];
+    while (i != NSNotFound && i > 0) {
+        id c = cs[--i];
+        if (![NSStringFromClass([c class]) hasPrefix:@"BL"] && ![c isKindOfClass:[JFScreen class]]) {
+            [stack popToController:c];
+            return;
+        }
+    }
+    [from jfPop];
+}
+
+void JFMenuExit(JFScreen *from) {
+    if ([JFAPI shared].lockExit) {
+        [from jfToast:@"Exit is locked. Choose Exit in Settings or the More row to leave Jellyfin."];
+        return;
+    }
+    JFExitApp(from);
+}
+
 static JFProfiles *JFFindProfiles(JFScreen *from) {
     for (id c in [[from stack] controllers]) if ([c isKindOfClass:[JFProfiles class]]) return c;
     return nil;
@@ -265,7 +291,8 @@ void JFOpenProfile(JFScreen *from, JFAccount *account) {
     [_tiles addObject:[[JFProfileTile alloc] initWithAccount:nil]];
 
     _heading.text = accounts.count ? @"Who's watching?" : @"Welcome to Jellyfin";
-    _hint.text = accounts.count ? @"Select: Open      Play/Pause: Manage profile      Menu: Exit"
+    _hint.text = accounts.count ? [NSString stringWithFormat:@"Select: Open      Play/Pause: Manage profile      %@",
+                                   [JFAPI shared].lockExit ? @"Menu: Exit locked" : @"Menu: Exit"]
                                 : @"Select Add Profile to sign in to your Jellyfin server.";
 
     CGSize ts = [JFProfileTile size];
@@ -367,25 +394,9 @@ void JFOpenProfile(JFScreen *from, JFAccount *account) {
         case JFKeyPlayPause:
             if (cur.account) [self jfManage:cur.account];
             return YES;
-        case JFKeyMenu: [self jfExit]; return YES;
+        case JFKeyMenu: JFMenuExit(self); return YES;
         default: return YES;
     }
-}
-
-// Leave the app: pop past beigelist's category wrapper straight to the main menu.
-- (void)jfExit {
-    [[JFAccounts shared] deactivate];
-    BRControllerStack *stack = [self stack];
-    NSArray *cs = [stack controllers];
-    NSUInteger i = [cs indexOfObject:self];
-    while (i != NSNotFound && i > 0) {
-        id c = cs[--i];
-        if (![NSStringFromClass([c class]) hasPrefix:@"BL"] && ![c isKindOfClass:[JFScreen class]]) {
-            [stack popToController:c];
-            return;
-        }
-    }
-    [self jfPop];
 }
 
 @end

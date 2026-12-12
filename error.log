@@ -1,0 +1,5 @@
+818576720.756 event action=5 value=0 orig=0 dict=(null)
+818576720.918 server gave a progressive URL; using HLS remux instead
+818576720.919 transcode reasons: ContainerNotSupported,AudioCodecNotSupported,SubtitleCodecNotSupported
+818576720.920 play Air Mater via Transcode (bitrate cap 20000000) http://jellyfin.unc/videos/77a55e7e-d917-6434-cbcf-badbdf34a732/main.m3u8
+818576721.298 playback error (Transcode): Error Domain=AVFoundationErrorDomain Code=-11800 "The operation could not be completed" UserInfo=0x162d5520 {NSLocalizedDescription=The operation could not be completed, NSUnderlyingError=0x162c55b0 "The operation couldn\U2019t be completed. (NSOSStatusErrorDomain error -12643.)", NSLocalizedFailureReason=An unknown error occurred (-12643)}

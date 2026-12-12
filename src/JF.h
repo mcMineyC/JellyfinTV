@@ -1,29 +1,14 @@
 #import <UIKit/UIKit.h>
 #import <AVFoundation/AVFoundation.h>
 #import <QuartzCore/QuartzCore.h>
-#import "BackRow.h"
+#import "FRKit.h"           // the reusable toolkit in framework/
+#import "JFCompat.h"        // old JF* names for the toolkit (temporary, see JFCompat.h)
 
 #define JF_VERSION @"1.0.0"
 
-// ---- runtime / logging -------------------------------------------------------
-void JFLog(NSString *fmt, ...) NS_FORMAT_FUNCTION(1, 2);
-BOOL JFRuntimeReady(void);
-NSBundle *JFBundle(void);
-
-// ---- metrics & style ---------------------------------------------------------
-// All layout is authored for a 1280x720 canvas and scaled to the real interface.
-CGSize JFScreenSize(void);
-CGFloat JFP(CGFloat v);              // scale a 720p design value
-UIFont *JFFont(CGFloat size);        // size in 720p points
-UIFont *JFBoldFont(CGFloat size);
-UIFont *JFLightFont(CGFloat size);
-UIColor *JFRGB(uint32_t hex);
-#define JFColorBG     JFRGB(0x101014)
-#define JFColorCard   JFRGB(0x23232b)
-#define JFColorAccent JFRGB(0x00a4dc)
-#define JFColorText   [UIColor whiteColor]
-#define JFColorDim    JFRGB(0x9a9aa6)
-UILabel *JFLabel(UIFont *font, UIColor *color, NSInteger lines);
+// Generic pieces (runtime, logging, metrics, screens, menus, keyboard, PIN pad, tiles, grids,
+// images, WebSocket, HTTP, settings storage, debug channel) live in framework/. What follows is
+// Jellyfin-specific.
 
 // ---- Jellyfin API ------------------------------------------------------------
 typedef void (^JFDone)(id json, NSError *error);
@@ -39,6 +24,7 @@ typedef void (^JFDone)(id json, NSError *error);
 @property (nonatomic) NSInteger maxBitrate;     // bits per second
 @property (nonatomic) BOOL surround;            // allow AC3 5.1 passthrough
 @property (nonatomic) BOOL directPlay;          // allow direct play of compatible files
+@property (nonatomic) BOOL lockExit;            // Menu can't leave the app; only the Exit item can
 - (BOOL)signedIn;
 - (void)save;                                   // the global settings
 - (void)clearSession;
@@ -102,8 +88,6 @@ extern NSString *const JFAccountChanged;      // posted when the active profile 
 @end
 
 // ---- item helpers (items are BaseItemDto dictionaries) -----------------------
-typedef NS_ENUM(NSInteger, JFTileStyle) { JFTilePoster, JFTileThumb, JFTileSquare, JFTileAction };
-
 NSString *JFStr(id v);                       // nil-safe string
 NSString *JFItemType(NSDictionary *item);
 NSString *JFItemTitle(NSDictionary *item, JFTileStyle style);
@@ -119,65 +103,22 @@ NSString *JFArtists(NSDictionary *item);     // "Artist A, Artist B"
 NSURL *JFImageURL(NSDictionary *item, JFTileStyle style, CGFloat width);
 NSURL *JFBackdropURL(NSDictionary *item);
 
-// ---- images ------------------------------------------------------------------
-@interface JFImages : NSObject
-+ (void)load:(NSURL *)url into:(UIImageView *)view;   // cancels/ignores stale loads
-// Decodes straight to a px-sized aspect-fill bitmap with rounded corners baked in, so the
-// view needs no clipping or scaling (no offscreen passes while scrolling).
-+ (void)load:(NSURL *)url into:(UIImageView *)view size:(CGSize)px radius:(CGFloat)radius;
-@end
-
 // ---- screens -----------------------------------------------------------------
-typedef NS_ENUM(NSInteger, JFKey) {
-    JFKeyNone, JFKeyUp, JFKeyDown, JFKeyLeft, JFKeyRight, JFKeySelect, JFKeyMenu,
-    JFKeyPlayPause, JFKeySelectHold, JFKeyFwd, JFKeyRew,
-};
-
-@interface JFScreen : BRController
-@property (nonatomic, readonly) UIView *jfRoot;       // full-screen container
-- (void)jfBuild;                                      // once, before first display
-- (void)jfAppear:(BOOL)first;                         // pushed (first) or exhumed
-- (void)jfDisappear:(BOOL)final;                      // buried, or popped (final)
-- (BOOL)jfKey:(JFKey)key repeat:(BOOL)isRepeat;       // return YES if handled
-- (void)jfKeyUp:(JFKey)key;                           // button released
-- (void)jfText:(NSString *)text;                      // typed on a keyboard / Remote app
-- (BOOL)jfWantsRepeat:(JFKey)key;
-- (void)jfPush:(BRController *)screen;
-- (void)jfPop;
-- (void)jfBusy:(BOOL)busy;
-- (void)jfNotice:(NSString *)text;                    // centered message (nil clears)
-- (void)jfToast:(NSString *)text;                     // transient
-- (BOOL)jfAlive;                                      // still on the stack
-@end
-
-// Shows a toast on whichever screen comes back into view next (e.g. after the player closes).
-void JFToastNext(NSString *text);
-
-@interface JFTile : UIView
-+ (CGSize)sizeForStyle:(JFTileStyle)style;
-- (instancetype)initWithStyle:(JFTileStyle)style;
+// A toolkit tile fed from a BaseItemDto.
+@interface JFTile : FRKTile
 @property (nonatomic, strong) NSDictionary *jfItem;   // nil shows a placeholder
-@property (nonatomic) BOOL jfLit;
-- (void)setJfLit:(BOOL)lit animated:(BOOL)animated;
 @end
 
 @interface JFHome : JFScreen
 @end
 
-@interface JFGrid : JFScreen
+// The toolkit's paged grid, fed from a Jellyfin /Items query.
+@interface JFGrid : FRKGrid
 - (instancetype)initWithTitle:(NSString *)title path:(NSString *)path params:(NSDictionary *)params;
 @property (nonatomic) BOOL jfSortable;
 @property (nonatomic) BOOL jfMusic;                   // music sort options, no "unwatched" filter
 @property (nonatomic) JFTileStyle jfTileStyle;        // poster (default) or square; set before pushing
 - (void)jfSortBy:(NSString *)sortBy order:(NSString *)order;
-@end
-
-// A reusable vertical list of text rows with a moving highlight.
-@interface JFRows : UIView
-@property (nonatomic) NSInteger jfIndex;
-- (void)jfSetTitles:(NSArray *)titles values:(NSArray *)values;
-- (void)jfMove:(NSInteger)index animated:(BOOL)animated;
-- (NSInteger)jfCount;
 @end
 
 // Rows on the right, artwork + description of the focused row on the left.
@@ -223,25 +164,6 @@ extern NSString *const JFMusicChanged;       // posted on track, queue or play-s
 
 JFScreen *JFMusicLibraryScreen(NSDictionary *library);
 
-@interface JFMenuItem : NSObject
-@property (nonatomic, copy) NSString *title, *value;
-@property (nonatomic, copy) void (^action)(void);
-+ (JFMenuItem *)title:(NSString *)title value:(NSString *)value action:(void (^)(void))action;
-@end
-
-@interface JFMenu : JFScreen
-- (instancetype)initWithTitle:(NSString *)title;
-@property (nonatomic, copy) NSString *jfFooter;
-@property (nonatomic) NSInteger jfFocus;                     // initial row; set before pushing
-@property (nonatomic, copy) NSArray *(^jfItemsBlock)(void);   // re-evaluated on every appear
-- (void)jfReload;
-@end
-
-@interface JFKeyboard : JFScreen
-- (instancetype)initWithTitle:(NSString *)title text:(NSString *)text secure:(BOOL)secure
-                         done:(void (^)(NSString *text))done;
-@end
-
 @interface JFDetail : JFScreen
 - (instancetype)initWithItem:(NSDictionary *)item;
 @end
@@ -278,15 +200,20 @@ JFPlayer *JFActivePlayer(void);
 void JFOpenProfile(JFScreen *from, JFAccount *account);
 // Back to the switcher (pops everything above it).
 void JFShowProfiles(JFScreen *from);
+// Leave the app for the Apple TV main menu (also stops music and the remote link).
+void JFExitApp(JFScreen *from);
+// Handles a Menu press on a screen that would otherwise leave the app: exits, or, when
+// "Prevent accidental exit" is on, shows a hint and stays.
+void JFMenuExit(JFScreen *from);
 // Drawn stand-in for an account without a picture: coloured square, initial.
 #define JFAvatarColorCount 12
 UIImage *JFAvatarImage(NSString *name, NSInteger color, CGSize px, CGFloat radius);
 
-typedef NS_ENUM(NSInteger, JFPinMode) { JFPinVerify, JFPinNew };
-@interface JFPinPad : JFScreen
+// The toolkit's PIN pad takes a validate block; this category adapts it to a profile.
+@interface FRKPinPad (JFAccount)
 // Verify: done is called with the PIN once the account accepts it.
 // New: asks twice; done gets the PIN once both entries match.
-- (instancetype)initWithTitle:(NSString *)title account:(JFAccount *)account mode:(JFPinMode)mode
+- (instancetype)initWithTitle:(NSString *)title account:(JFAccount *)account mode:(FRKPinMode)mode
                          done:(void (^)(NSString *pin))done;
 @end
 // Set, change or remove a profile's PIN (asks for the current one first).

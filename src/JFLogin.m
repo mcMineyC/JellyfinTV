@@ -183,6 +183,9 @@ JFScreen *JFSettingsScreen(void) {
             [JFMenuItem title:@"Remote control" value:[JFRemote shared].connected ? @"Connected" : @"Not connected" action:^{
                 [[JFRemote shared] start];
             }],
+            [JFMenuItem title:@"Prevent accidental exit" value:api.lockExit ? @"On (Menu won't exit)" : @"Off" action:^{
+                api.lockExit = !api.lockExit; [api save];
+            }],
         ]];
         if (acct) [items addObjectsFromArray:@[
             [JFMenuItem title:@"Profile" value:[NSString stringWithFormat:@"%@  ·  %@", acct.userName, acct.serverName ?: acct.baseURL] action:nil],
@@ -206,6 +209,7 @@ JFScreen *JFSettingsScreen(void) {
                 [mm jfPush:c];
             }],
         ]];
+        [items addObject:[JFMenuItem title:@"Exit Jellyfin" value:@"" action:^{ JFMenu *mm = menu; if (mm) JFExitApp(mm); }]];
         return items;
     };
     return m;

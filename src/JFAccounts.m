@@ -8,6 +8,13 @@
 #define JF_ACCOUNTS @"/var/mobile/Library/Preferences/org.jellyfin.atv3.accounts.json"
 #define JF_PREFS    @"/var/mobile/Library/Preferences/org.jellyfin.atv3.plist"
 
+// The profiles file, as one JSON document (framework/Storage).
+static FRKJSONStore *JFAccountsStore(void) {
+    static FRKJSONStore *s; static dispatch_once_t once;
+    dispatch_once(&once, ^{ s = [[FRKJSONStore alloc] initWithPath:JF_ACCOUNTS]; });
+    return s;
+}
+
 NSString *const JFAccountChanged = @"JFAccountChanged";
 
 static NSString *JFNonEmpty(id v) { NSString *s = JFStr(v); return s.length ? s : nil; }
@@ -92,8 +99,7 @@ static void JFPickColor(JFAccount *a, NSArray *all) {
 - (instancetype)init {
     if ((self = [super init])) {
         _all = [NSMutableArray array];
-        NSData *d = [NSData dataWithContentsOfFile:JF_ACCOUNTS];
-        id j = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+        id j = [JFAccountsStore() load];
         if ([j isKindOfClass:[NSDictionary class]] && [j[@"accounts"] isKindOfClass:[NSArray class]]) {
             for (NSDictionary *ad in j[@"accounts"]) { JFAccount *a = [JFAccount fromDict:ad]; if (a) [_all addObject:a]; }
             BOOL picked = NO;
@@ -126,8 +132,7 @@ static void JFPickColor(JFAccount *a, NSArray *all) {
 - (void)save {
     NSMutableArray *list = [NSMutableArray array];
     for (JFAccount *a in _all) [list addObject:[a dict]];
-    NSData *d = [NSJSONSerialization dataWithJSONObject:@{@"accounts": list} options:0 error:nil];
-    if (![d writeToFile:JF_ACCOUNTS atomically:YES]) JFLog(@"could not write %@", JF_ACCOUNTS);
+    [JFAccountsStore() save:@{@"accounts": list}];
 }
 
 - (void)beginAddWithBase:(NSString *)baseURL serverName:(NSString *)name {

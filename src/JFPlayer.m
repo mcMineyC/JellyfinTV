@@ -269,7 +269,12 @@ JFPlayer *JFResumeLastVideo(void) {
 
         NSString *url = nil;
         NSString *transcode = JFStr(src[@"TranscodingUrl"]);
-        if (direct && [src[@"SupportsDirectPlay"] boolValue]) {
+        // Jellyfin 12.x can answer "no direct play" (and a progressive transcode URL that iOS 8 can't
+        // open) for files this Apple TV plays natively. Decide on the file's own streams instead.
+        BOOL serverOK = [src[@"SupportsDirectPlay"] boolValue];
+        BOOL localOK = !serverOK && direct && [self jfCanDirectPlay:src];
+        if (localOK) JFLog(@"server said no direct play; streams are compatible, playing the file as-is");
+        if (direct && (serverOK || localOK)) {
             NSString *container = [[JFStr(src[@"Container"]) componentsSeparatedByString:@","] firstObject];
             url = [api urlFor:[NSString stringWithFormat:@"/Videos/%@/stream.%@", JFStr(self->_item[@"Id"]), container.length ? container : @"mp4"]
                        params:@{@"static": @"true", @"mediaSourceId": self->_mediaSourceId, @"api_key": api.token,
@@ -282,6 +287,19 @@ JFPlayer *JFResumeLastVideo(void) {
             // CODECS="…,ac-3" (rejected by iOS 8's AVPlayer with -12925, although it
             // plays AC-3 fine) and adds VIDEO-RANGE / trickplay entries iOS 8 predates.
             url = [url stringByReplacingOccurrencesOfString:@"/master.m3u8" withString:@"/main.m3u8"];
+            // Jellyfin 12.x ignores our HLS TranscodingProfile and hands back a progressive
+            // /videos/{id}/stream URL, which iOS 8's AVPlayer can't open. Build the HLS remux
+            // URL ourselves. Stream copy is allowed, so H.264 and AC-3/AAC are repackaged into
+            // MPEG-TS segments, not re-encoded (an MKV with H.264+AC-3 uses almost no CPU).
+            NSRange prog = [url rangeOfString:@"/stream?"];
+            if (prog.location != NSNotFound && [url rangeOfString:@"m3u8"].location == NSNotFound) {
+                url = [url stringByReplacingCharactersInRange:prog withString:@"/main.m3u8?"];
+                url = [url stringByAppendingFormat:@"&VideoCodec=h264&AudioCodec=%@&SegmentContainer=ts&SegmentLength=6"
+                           @"&MinSegments=2&BreakOnNonKeyFrames=false&AllowVideoStreamCopy=true&AllowAudioStreamCopy=true"
+                           @"&TranscodingMaxAudioChannels=%@&MaxStreamingBitrate=%ld&CopyTimestamps=false",
+                           api.surround ? @"ac3,aac" : @"ac3,aac", api.surround ? @"6" : @"2", (long)self->_bitrate];
+                JFLog(@"server gave a progressive URL; using HLS remux instead");
+            }
             // Jellyfin reports both remuxes and real transcodes as "Transcode"; the
             // reasons in the URL tell us which streams it actually re-encodes.
             NSString *reasons = @"";
@@ -306,6 +324,44 @@ JFPlayer *JFResumeLastVideo(void) {
               [url componentsSeparatedByString:@"?"][0]);
         [self jfStartURL:[NSURL URLWithString:url]];
     }];
+}
+
+// Client-side direct-play check against the Apple TV 3 limits (same as the device profile).
+- (BOOL)jfCanDirectPlay:(NSDictionary *)src {
+    NSSet *containers = [NSSet setWithObjects:@"mp4", @"m4v", @"mov", nil];
+    BOOL okContainer = NO;
+    for (NSString *c in [[JFStr(src[@"Container"]) lowercaseString] componentsSeparatedByString:@","])
+        if ([containers containsObject:c]) okContainer = YES;
+    if (!okContainer) return NO;
+    JFAPI *api = [JFAPI shared];
+    NSInteger maxCh = api.surround ? 6 : 2;
+    NSSet *audioOK = api.surround ? [NSSet setWithObjects:@"aac", @"ac3", nil] : [NSSet setWithObject:@"aac"];
+    BOOL video = NO, audio = NO;
+    for (NSDictionary *st in src[@"MediaStreams"]) {
+        NSString *type = JFStr(st[@"Type"]), *codec = [JFStr(st[@"Codec"]) lowercaseString];
+        if ([type isEqualToString:@"Video"] && ![st[@"IsExternal"] boolValue]) {
+            if (video || [JFStr(st[@"Codec"]) length] == 0) continue;   // cover art streams etc.
+            if ([JFStr(st[@"Type"]) isEqualToString:@"Video"] && [st[@"IsInterlaced"] boolValue]) return NO;
+            if (![codec isEqualToString:@"h264"]) return NO;
+            NSString *prof = [JFStr(st[@"Profile"]) lowercaseString];
+            if (prof.length && ![@[@"high", @"main", @"baseline", @"constrained baseline"] containsObject:prof]) return NO;
+            if ([st[@"Level"] doubleValue] > 41) return NO;
+            if ([st[@"BitDepth"] integerValue] > 8) return NO;
+            if ([st[@"Width"] integerValue] > 1920 || [st[@"Height"] integerValue] > 1080) return NO;
+            double fps = [st[@"RealFrameRate"] doubleValue] ?: [st[@"AverageFrameRate"] doubleValue];
+            if (fps > 30.5) return NO;
+            video = YES;
+        } else if ([type isEqualToString:@"Audio"]) {
+            // Only the default (or first) audio track matters: that's what AVPlayer picks.
+            if (audio) continue;
+            if (![audioOK containsObject:codec]) return NO;
+            if ([st[@"Channels"] integerValue] > maxCh) return NO;
+            audio = YES;
+        }
+    }
+    // A selected subtitle would need burning in, which means transcoding.
+    if (_subtitleIndex && _subtitleIndex.integerValue >= 0) return NO;
+    return video;
 }
 
 - (void)jfStartURL:(NSURL *)url {

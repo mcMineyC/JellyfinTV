@@ -5,8 +5,8 @@
 // Signatures are taken from the runtime dumps in vendor/AppleTV-ExportPatch.
 //
 // Two rules follow from that:
-//  1. Classes we SUBCLASS are declared with JF_STUB. At link time they resolve to
-//     empty placeholder classes in our own bundle (JFStub_<name>); JFRuntime.m then
+//  1. Classes we SUBCLASS are declared with FRK_STUB. At link time they resolve to
+//     empty placeholder classes in our own bundle (FRKStub_<name>); FRKRuntime.m then
 //     re-parents our subclasses onto the real BackRow classes before first use.
 //  2. Classes we only MESSAGE must be fetched with BRC(name) (objc_getClass).
 //     Never write [BRSomething classMethod] directly.
@@ -14,14 +14,14 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
-#define JF_STUB(n) __attribute__((objc_runtime_name("JFStub_" #n)))
+#define FRK_STUB(n) __attribute__((objc_runtime_name("FRKStub_" #n)))
 #define BRC(n) ((Class)objc_getClass(#n))
 
 @class BREvent, BRControllerStack;
 
 // ---- subclassed (stubbed) -------------------------------------------------
 
-JF_STUB(BRControl)
+FRK_STUB(BRControl)
 @interface BRControl : UIView
 - (BOOL)brEventAction:(BREvent *)event;
 - (void)layoutSubcontrols;
@@ -30,7 +30,7 @@ JF_STUB(BRControl)
 - (void)setAcceptsFocus:(BOOL)accepts;
 @end
 
-JF_STUB(BRController)
+FRK_STUB(BRController)
 @interface BRController : BRControl
 - (id)init;
 - (void)wasPushed;
@@ -41,14 +41,14 @@ JF_STUB(BRController)
 - (BOOL)recreateOnReselect;
 @end
 
-JF_STUB(BRApplianceInfo)
+FRK_STUB(BRApplianceInfo)
 @interface BRApplianceInfo : NSObject
 - (NSString *)key;
 - (NSString *)name;
 - (NSDictionary *)info;
 @end
 
-JF_STUB(BRBaseAppliance)
+FRK_STUB(BRBaseAppliance)
 @interface BRBaseAppliance : NSObject
 - (id)init;
 - (id)initWithApplianceInfo:(id)info;

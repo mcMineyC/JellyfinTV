@@ -1,9 +1,9 @@
 // On-screen keyboard driven by the remote. Also accepts text typed from a
 // Bluetooth keyboard or the iOS Remote app.
 
-#import "JF.h"
+#import "FRKit.h"
 
-static NSArray *JFKeyRows(int page) {
+static NSArray *FRKKeyRows(int page) {
     NSArray *special = @[@"⇧", @"#+=", @"space", @"⌫", @"clear", @"Done"];
     if (page == 2) return @[@[@"1", @"2", @"3", @"4", @"5", @"6", @"7", @"8", @"9", @"0"],
                             @[@"!", @"#", @"$", @"%", @"&", @"*", @"(", @")", @"+", @"="],
@@ -23,7 +23,7 @@ static NSArray *JFKeyRows(int page) {
     return out;
 }
 
-@implementation JFKeyboard {
+@implementation FRKKeyboard {
     NSString *_title;
     NSMutableString *_text;
     BOOL _secure;
@@ -46,47 +46,48 @@ static NSArray *JFKeyRows(int page) {
     return self;
 }
 
-- (void)jfBuild {
-    CGSize s = self.jfRoot.bounds.size;
-    CGFloat w = JFP(820), x = floor((s.width - w) / 2);
-    _header = JFLabel(JFLightFont(32), JFColorText, 1);
+- (void)frkBuild {
+    [super frkBuild];       // runs the frkOnBuild block, if any
+    CGSize s = self.frkRoot.bounds.size;
+    CGFloat w = FRKP(820), x = floor((s.width - w) / 2);
+    _header = FRKLabel(FRKLightFont(32), FRKColorText, 1);
     _header.textAlignment = NSTextAlignmentCenter;
     _header.text = _title;
-    _header.frame = CGRectMake(x, JFP(56), w, JFP(44));
-    [self.jfRoot addSubview:_header];
-    _field = JFLabel(JFFont(28), JFColorText, 1);
-    _field.backgroundColor = JFColorCard;
+    _header.frame = CGRectMake(x, FRKP(56), w, FRKP(44));
+    [self.frkRoot addSubview:_header];
+    _field = FRKLabel(FRKFont(28), FRKColorText, 1);
+    _field.backgroundColor = FRKColorCard;
     _field.textAlignment = NSTextAlignmentCenter;
     _field.lineBreakMode = NSLineBreakByTruncatingHead;
-    _field.layer.cornerRadius = JFP(6);
+    _field.layer.cornerRadius = FRKP(6);
     _field.clipsToBounds = YES;
-    _field.frame = CGRectMake(x, JFP(124), w, JFP(60));
-    [self.jfRoot addSubview:_field];
-    _keysView = [[UIView alloc] initWithFrame:CGRectMake(x, JFP(220), w, JFP(380))];
-    [self.jfRoot addSubview:_keysView];
-    _hint = JFLabel(JFFont(17), JFColorDim, 1);
+    _field.frame = CGRectMake(x, FRKP(124), w, FRKP(60));
+    [self.frkRoot addSubview:_field];
+    _keysView = [[UIView alloc] initWithFrame:CGRectMake(x, FRKP(220), w, FRKP(380))];
+    [self.frkRoot addSubview:_keysView];
+    _hint = FRKLabel(FRKFont(17), FRKColorDim, 1);
     _hint.textAlignment = NSTextAlignmentCenter;
     _hint.text = @"Play/Pause: Done   ·   You can also type with the Remote app or a Bluetooth keyboard";
-    _hint.frame = CGRectMake(JFP(60), s.height - JFP(80), s.width - JFP(120), JFP(24));
-    [self.jfRoot addSubview:_hint];
-    [self jfLayoutKeys];
-    [self jfShowText];
+    _hint.frame = CGRectMake(FRKP(60), s.height - FRKP(80), s.width - FRKP(120), FRKP(24));
+    [self.frkRoot addSubview:_hint];
+    [self frkLayoutKeys];
+    [self frkShowText];
 }
 
-- (void)jfLayoutKeys {
+- (void)frkLayoutKeys {
     for (NSArray *row in _views) for (UIView *v in row) [v removeFromSuperview];
     _views = [NSMutableArray array];
-    _rows = JFKeyRows(_page);
-    CGFloat w = _keysView.bounds.size.width, rowH = JFP(70), gap = JFP(8);
+    _rows = FRKKeyRows(_page);
+    CGFloat w = _keysView.bounds.size.width, rowH = FRKP(70), gap = FRKP(8);
     for (NSUInteger r = 0; r < _rows.count; r++) {
         NSArray *keys = _rows[r];
         CGFloat kw = (w - gap * (keys.count - 1)) / keys.count;
         NSMutableArray *vrow = [NSMutableArray array];
         for (NSUInteger c = 0; c < keys.count; c++) {
-            UILabel *l = JFLabel(r == _rows.count - 1 ? JFFont(20) : JFFont(28), JFColorText, 1);
+            UILabel *l = FRKLabel(r == _rows.count - 1 ? FRKFont(20) : FRKFont(28), FRKColorText, 1);
             l.textAlignment = NSTextAlignmentCenter;
             l.text = keys[c];
-            l.layer.cornerRadius = JFP(6);
+            l.layer.cornerRadius = FRKP(6);
             l.clipsToBounds = YES;
             l.frame = CGRectMake(floor(c * (kw + gap)), r * (rowH + gap), floor(kw), rowH);
             [_keysView addSubview:l];
@@ -94,21 +95,21 @@ static NSArray *JFKeyRows(int page) {
         }
         [_views addObject:vrow];
     }
-    [self jfHighlight];
+    [self frkHighlight];
 }
 
-- (void)jfHighlight {
+- (void)frkHighlight {
     _r = MAX(0, MIN(_r, (NSInteger)_rows.count - 1));
     _c = MAX(0, MIN(_c, (NSInteger)[_rows[_r] count] - 1));
     for (NSUInteger r = 0; r < _views.count; r++)
         for (NSUInteger c = 0; c < [_views[r] count]; c++) {
             UILabel *l = _views[r][c];
             BOOL on = (NSInteger)r == _r && (NSInteger)c == _c;
-            l.backgroundColor = on ? JFColorAccent : JFColorCard;
+            l.backgroundColor = on ? FRKColorAccent : FRKColorCard;
         }
 }
 
-- (void)jfShowText {
+- (void)frkShowText {
     NSString *shown = _text;
     if (_secure && _text.length) {
         // Show the last character so remote typing can be verified.
@@ -116,49 +117,50 @@ static NSArray *JFKeyRows(int page) {
                  stringByAppendingString:[_text substringFromIndex:_text.length - 1]];
     }
     _field.text = [shown stringByAppendingString:@"▏"];
+    if (_frkOnChange) _frkOnChange([_text copy]);
 }
 
-- (void)jfFinish {
+- (void)frkFinish {
     void (^done)(NSString *) = _done;
     NSString *text = [_text copy];
     _done = nil;
-    [self jfPop];
+    [self frkPop];
     if (done) done(text);
 }
 
-- (void)jfText:(NSString *)text {
+- (void)frkText:(NSString *)text {
     for (NSUInteger i = 0; i < text.length; i++) {
         unichar ch = [text characterAtIndex:i];
-        if (ch == '\r' || ch == '\n') { [self jfFinish]; return; }
+        if (ch == '\r' || ch == '\n') { [self frkFinish]; return; }
         if (ch == 0x7f || ch == 0x08) { if (_text.length) [_text deleteCharactersInRange:NSMakeRange(_text.length - 1, 1)]; }
         else if (ch >= 0x20 && ch < 0xF700) [_text appendFormat:@"%C", ch];
     }
-    [self jfShowText];
+    [self frkShowText];
 }
 
-- (void)jfPress {
+- (void)frkPress {
     NSString *k = _rows[_r][_c];
     if (_r == (NSInteger)_rows.count - 1) {
-        if ([k isEqualToString:@"⇧"]) { _page = _page == 1 ? 0 : 1; [self jfLayoutKeys]; }
-        else if ([k isEqualToString:@"#+="]) { _page = _page == 2 ? 0 : 2; [self jfLayoutKeys]; }
+        if ([k isEqualToString:@"⇧"]) { _page = _page == 1 ? 0 : 1; [self frkLayoutKeys]; }
+        else if ([k isEqualToString:@"#+="]) { _page = _page == 2 ? 0 : 2; [self frkLayoutKeys]; }
         else if ([k isEqualToString:@"space"]) [_text appendString:@" "];
         else if ([k isEqualToString:@"⌫"]) { if (_text.length) [_text deleteCharactersInRange:NSMakeRange(_text.length - 1, 1)]; }
         else if ([k isEqualToString:@"clear"]) [_text setString:@""];
-        else if ([k isEqualToString:@"Done"]) { [self jfFinish]; return; }
+        else if ([k isEqualToString:@"Done"]) { [self frkFinish]; return; }
     } else {
         [_text appendString:k];
-        if (_page == 1) { _page = 0; [self jfLayoutKeys]; }   // shift applies to one letter
+        if (_page == 1) { _page = 0; [self frkLayoutKeys]; }   // shift applies to one letter
     }
-    [self jfShowText];
+    [self frkShowText];
 }
 
-- (BOOL)jfKey:(JFKey)key repeat:(BOOL)isRepeat {
+- (BOOL)frkKey:(FRKKey)key repeat:(BOOL)isRepeat {
     NSInteger n = [_rows[_r] count];
     switch (key) {
-        case JFKeyLeft: _c = (_c + n - 1) % n; break;
-        case JFKeyRight: _c = (_c + 1) % n; break;
-        case JFKeyUp: case JFKeyDown: {
-            NSInteger nr = _r + (key == JFKeyUp ? -1 : 1);
+        case FRKKeyLeft: _c = (_c + n - 1) % n; break;
+        case FRKKeyRight: _c = (_c + 1) % n; break;
+        case FRKKeyUp: case FRKKeyDown: {
+            NSInteger nr = _r + (key == FRKKeyUp ? -1 : 1);
             if (nr < 0 || nr >= (NSInteger)_rows.count) return YES;
             // Keep the horizontal position proportional between rows of different widths.
             NSInteger nn = [_rows[nr] count];
@@ -166,11 +168,11 @@ static NSArray *JFKeyRows(int page) {
             _r = nr;
             break;
         }
-        case JFKeySelect: [self jfPress]; return YES;
-        case JFKeyPlayPause: [self jfFinish]; return YES;
+        case FRKKeySelect: [self frkPress]; return YES;
+        case FRKKeyPlayPause: [self frkFinish]; return YES;
         default: return NO;
     }
-    [self jfHighlight];
+    [self frkHighlight];
     return YES;
 }
 

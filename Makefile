@@ -22,12 +22,18 @@ LDFLAGS  := -target $(TARGET) -isysroot $(SDK) -bundle -undefined dynamic_lookup
 ATV      := tools/atv.sh $(IP)
 DEST     := /Applications/AppleTV.app/Appliances/$(NAME).frappliance
 
+# The reusable toolkit (framework/): adds its objects, include path and header deps.
+FRK_DIR  := framework
+include $(FRK_DIR)/framework.mk
+CFLAGS   += $(FRK_CFLAGS)
+OBJS     += $(FRK_OBJS)
+
 all: $(BUNDLE)
 
 $(SDK):
 	@echo "SDK missing: run tools/setup-sdk.sh first"; exit 1
 
-build/obj/%.o: src/%.m src/JF.h src/BackRow.h | $(SDK)
+build/obj/%.o: src/%.m src/JF.h src/JFCompat.h $(FRK_HDRS) | $(SDK)
 	@mkdir -p build/obj
 	clang $(CFLAGS) -c $< -o $@
 
