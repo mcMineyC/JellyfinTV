@@ -60,7 +60,7 @@ Class and function prefix is `FRK`. Members of screen subclasses use `frk`, beca
    }
    ```
 
-A complete version, with settings, keyboard, PIN pad and a paged grid, is in `example/`.
+A runnable version, with an icon and a "Hello world!" screen, is in `example/`.
 
 ## Requirements
 

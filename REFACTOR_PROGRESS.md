@@ -85,7 +85,7 @@ Install with `make install IP=...` and watch `make log IP=...` throughout.
 - [ ] Settings persist across restarts (bitrate, surround, direct play, lock exit); "lock exit" makes Menu stay in the app.
 - [ ] Debug channel: `touch` the flag file, then `tools/drive.sh` snap/key/hold/open/vframe work (prefix `jf`).
 - [ ] Memory and long run: leave it 30+ minutes browsing large libraries; no jetsam kill.
-- [ ] Example appliance: builds, installs next to JellyfinTV, menu toggle / name keyboard / PIN / grid all work.
+- [ ] Example appliance: builds, installs next to JellyfinTV, shows an "Example" icon in the main menu, and opens a screen titled "Example" saying "Hello world!"; Menu goes back.
 
 ### 3. Known gaps and risks
 

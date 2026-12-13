@@ -1,10 +1,12 @@
 # FRKit example appliance for Apple TV 3 (iOS 8.4.x, armv7). Run `make` inside framework/example.
 # Uses the SDK that tools/setup-sdk.sh puts in the repository's vendor/ folder, and needs ldid.
 #
-#   make                   build build/ExampleTV.frappliance
+#   make                   build build/ExampleTV.frappliance (makes Resources/AppIcon.png first if missing)
 #   make install IP=...    copy it to a jailbroken Apple TV and restart its UI
+#   make log IP=...        follow the app log
+#   make icon              regenerate Resources/AppIcon.png (needs `swift`)
 #
-# Not yet built or run: see REFACTOR_PROGRESS.md.
+# The app shows an "Example" icon in the main menu and opens a "Hello world!" screen.
 
 SDK      ?= ../../vendor/sdk/iPhoneOS9.3.sdk
 TARGET   := armv7-apple-ios8.0
@@ -16,6 +18,8 @@ CFLAGS   := -target $(TARGET) -isysroot $(SDK) -fobjc-arc -Os -g -Wall -Wno-unus
 LDFLAGS  := -target $(TARGET) -isysroot $(SDK) -bundle -undefined dynamic_lookup \
             -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics -Wl,-w
 DEST     := /Applications/AppleTV.app/Appliances/$(NAME).frappliance
+KEY      := com.apple.frontrow.appliance.exampletv
+ICON     := Resources/AppIcon.png
 
 # The toolkit: framework.mk lives one level up.
 FRK_DIR  := ..
@@ -32,20 +36,46 @@ build/obj/%.o: src/%.m $(FRK_HDRS) | $(SDK)
 	@mkdir -p build/obj
 	clang $(CFLAGS) -c $< -o $@
 
-$(BUNDLE): $(OBJS) Info.plist
+$(ICON): make-icon.swift
+	@mkdir -p $(dir $(ICON))
+	swift make-icon.swift $(dir $(ICON))
+
+icon:
+	@mkdir -p $(dir $(ICON))
+	swift make-icon.swift $(dir $(ICON))
+
+$(BUNDLE): $(OBJS) Info.plist $(ICON)
 	@rm -rf $(BUNDLE) && mkdir -p $(BUNDLE)
 	clang $(LDFLAGS) -o $(BUNDLE)/$(NAME) $(OBJS)
 	cp Info.plist $(BUNDLE)/Info.plist
+	cp $(ICON) $(BUNDLE)/AppIcon.png
 	ldid -S $(BUNDLE)/$(NAME)
 	@echo "built $(BUNDLE)"
 
 install: $(BUNDLE)
 	@test -n "$(IP)" || (echo "usage: make install IP=<apple tv address>"; exit 1)
-	../../tools/atv.sh $(IP) 'rm -rf $(DEST)'
-	scp -r $(BUNDLE) root@$(IP):$(dir $(DEST))
-	../../tools/atv.sh $(IP) 'killall AppleTV'
+	COPYFILE_DISABLE=1 tar -C build -cf - $(NAME).frappliance | ../../tools/atv.sh $(IP) '\
+	  set -e; \
+	  mkdir -p $(dir $(DEST)); rm -rf $(DEST); \
+	  tar -C $(dir $(DEST)) -xf -; \
+	  chown -R root:wheel $(DEST); \
+	  if [ -f $(DEST)/AppIcon.png ]; then \
+	    cp $(DEST)/AppIcon.png /Applications/AppleTV.app/$(KEY)@720p.png; \
+	    cp $(DEST)/AppIcon.png /Applications/AppleTV.app/$(KEY)@1080p.png; \
+	    mkdir -p /var/mobile/Library/Caches/AppleTV/MainMenu; \
+	    cp $(DEST)/AppIcon.png /var/mobile/Library/Caches/AppleTV/MainMenu/$(KEY)@720.png; \
+	    cp $(DEST)/AppIcon.png /var/mobile/Library/Caches/AppleTV/MainMenu/$(KEY)@1080.png; \
+	    chown -R mobile:mobile /var/mobile/Library/Caches/AppleTV/MainMenu; \
+	  fi; \
+	  rm -f /var/mobile/Library/Caches/$(NAME).boot; \
+	  killall AppleTV 2>/dev/null || true; \
+	  echo installed'
+
+log:
+	@test -n "$(IP)" || (echo "usage: make log IP=<apple tv address>"; exit 1)
+	../../tools/atv.sh $(IP) 'tail -n 200 -f /var/mobile/Library/Logs/$(NAME).log'
 
 clean:
 	rm -rf build
 
-.PHONY: all install clean
+.PHONY: all install log icon clean
