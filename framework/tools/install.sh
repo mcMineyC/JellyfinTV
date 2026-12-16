@@ -6,7 +6,12 @@ set -e
 IP="$1"; [ -n "$IP" ] || { echo "usage: $0 <ip> [dir containing JellyfinTV.frappliance]" >&2; exit 1; }
 SRC=""
 if [ -n "$2" ]; then SRC="$(cd "$2" && pwd)"; fi
-cd "$(dirname "$0")/.."
+# Find the repo root (the directory holding framework/framework.mk) whether this copy lives in
+# tools/ or framework/tools/.
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+while [ "$ROOT" != "/" ] && [ ! -f "$ROOT/framework/framework.mk" ]; do ROOT="$(dirname "$ROOT")"; done
+[ -f "$ROOT/framework/framework.mk" ] || { echo "run this from inside the JellyfinTV repository" >&2; exit 1; }
+cd "$ROOT"
 SRC="${SRC:-build}"
 NAME=JellyfinTV
 [ -d "$SRC/$NAME.frappliance" ] || { echo "no $NAME.frappliance in $SRC" >&2; exit 1; }

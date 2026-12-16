@@ -5,7 +5,12 @@
 # Runs the commands, waits for them to finish, prints new log lines, and if the
 # batch contains "snap" copies the screenshot to <out.jpg>.
 IP="$1"; OUT="$2"; shift 2
-cd "$(dirname "$0")/.."
+# Find the repo root (the directory holding framework/framework.mk) whether this copy lives in
+# tools/ or framework/tools/.
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+while [ "$ROOT" != "/" ] && [ ! -f "$ROOT/framework/framework.mk" ]; do ROOT="$(dirname "$ROOT")"; done
+[ -f "$ROOT/framework/framework.mk" ] || { echo "run this from inside the JellyfinTV repository" >&2; exit 1; }
+cd "$ROOT"
 CMDS=$(printf '%s\n' "$@")
 tools/atv.sh "$IP" "
   C=/var/mobile/Library/Caches; L=/var/mobile/Library/Logs/JellyfinTV.log

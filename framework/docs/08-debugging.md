@@ -38,3 +38,14 @@ Register your own, run on the main thread, `args` are the words after the comman
 
 JellyfinTV registers `open` (profile switcher) and `vframe`. Its `tools/drive.sh` and
 `tools/redeploy.sh` rely on the `jf` prefix, which is why `debugPrefix` is set to `@"jf"`.
+
+## Commands added by components and the example
+
+| Command | From | Effect |
+|---|---|---|
+| `vframe` | `FRKPlayer` | writes the current decoded video frame to `<Caches>/<prefix>vframe.jpg` (screenshots don't include the hardware video layer). Registered the first time a player starts with the channel on |
+| `scene <id>` | the example gallery | pushes one gallery scene (`framework/example/src/Scenes.m`) on top of whatever is showing |
+
+With these, `framework/tools/capture-docs.sh` takes the documentation screenshots; see
+[images/README.md](images/README.md). The example's debug prefix is `exampletv`, so its files are
+`exampletvdebug`, `exampletvcmd`, `exampletvsnap.jpg` and so on.

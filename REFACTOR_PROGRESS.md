@@ -7,7 +7,7 @@ Name: **FRKit**, class/function prefix `FRK`. Members of `FRKScreen` subclasses 
 ## Ground rules
 
 - No behaviour changes. This is a move + generalise, not a rewrite of app logic.
-- Big app files (`JFPlayer.m`, `JFMusic.m`, `JFHome.m`, `JFDetail.m`) are not edited. A compatibility header (`src/JFCompat.h`) maps old `JF*` names onto `FRK*`, so they compile unchanged. Removing the shim is a later, mechanical stage.
+- Big app files (`JFPlayer.m`, `JFMusic.m`, `JFDetail.m`) are not edited. A compatibility header (`src/JFCompat.h`) maps old `JF*` names onto `FRK*`, so they compile unchanged. Removing the shim is a later, mechanical stage. `JFHome.m` was edited in stage 12 (its shelves moved into the toolkit).
 - Verification available in this session: syntax/type check of every file with clang 18 against the iOS 9.3 SDK (`-target armv7-apple-ios8.0`, same flags as the Makefile). The baseline (original sources) compiled with zero warnings under this harness. **Not possible here:** linking, ldid, running on the Apple TV. Stage 10 is therefore a manual checklist for the owner.
 - The working tree already had uncommitted work (tile/image performance in `JFUI.m`, `JFGrid.m`, `JF.h`). The refactor was written from the current working-tree contents. Commit a checkpoint before pulling this in.
 
@@ -24,6 +24,13 @@ Name: **FRKit**, class/function prefix `FRK`. Members of `FRKScreen` subclasses 
 - [x] 8. Compile-check everything (framework + app + example); fix findings: `bash tools/check-compile.sh` passed, 0 errors, 0 warnings (run by the owner)
 - [x] 9. Documentation in `framework/docs/` and a minimal example appliance (written, not yet built)
 - [x] 10. Hand-off: on-device test checklist, known gaps (below)
+- [x] 11. One header + source per UI component: `FRKScreen`, `FRKImages`, `FRKRows`, `FRKMenu`, `FRKKeyboard`, `FRKPinPad`, `FRKTile`, `FRKGrid`, `FRKAppliance`; `FRKUI.h` is now just the umbrella (written; **not yet compile-checked**)
+- [x] 12. Extract the shelf component from `JFHome` into `FRKShelves` (+ `FRKShelfSection`); `JFHome` now uses it (written; not compile-checked, not run)
+- [x] 13. New components: `FRKTextField`, `FRKSlider`, `FRKDialog` (alert / confirm / form), `FRKPlayer` (video player, `frkShowsControls` hides the controls) (written; not compile-checked, not run)
+- [x] 14. Gallery example: one scene per component feature (`framework/example/src/Scenes.m`), `scene <id>` debug command (written; not compile-checked, not run)
+- [x] 15. Docs: one page per component in `framework/docs/components/`, `04-widgets.md` as an index, `08-debugging.md` updated (written)
+- [ ] 16. Screenshots from a real Apple TV: `framework/tools/capture-docs.sh <ip>` writes `framework/docs/images/*.png` (**owner step**: needs the device; the pipeline is written but untested)
+- [ ] 17. Compile-check again after stages 11-14: `bash tools/check-compile.sh` (**owner step**)
 
 Legend: [x] files exist and were reviewed by hand on 2026-12-12. Stage 8 (syntax/type compile check) has since passed clean.
 Linking, signing and running on a device are still unverified: see the hand-off checklist below.
@@ -42,7 +49,9 @@ build through JFCompat.h).
 | Theme | `FRKTheme` singleton (colours, font names, design height) instead of hard-coded macros. |
 | Persistence | `FRKSettings` (plist, defaults, `knownKeysOnly` so legacy keys are dropped on save as before) and `FRKJSONStore` (atomic JSON file). |
 | HTTP error domain | Configurable (`FRKHTTPClient.errorDomain`); JFAPI keeps `JFHTTP`, so existing 401 checks still work. |
-| Debug channel | `FRKDebug registerCommand:handler:`; app registers `open` and `vframe`. File names keep the `jf` prefix via `debugPrefix`, so `tools/drive.sh` and `tools/redeploy.sh` are unchanged. |
+| Debug channel | `FRKDebug registerCommand:handler:`; JellyfinTV registers `open` and `vframe`, the gallery registers `scene`, `FRKPlayer` registers `vframe` when used. File names keep the `jf` prefix via `debugPrefix`, so `tools/drive.sh` and `tools/redeploy.sh` are unchanged. |
+| Components | One header + source each under `framework/UI/`; blocks for configuration, `frk`-prefixed members. Views (`FRKRows`, `FRKTile`, `FRKShelves`, `FRKTextField`, `FRKSlider`) take focus from their owner; screens (`FRKMenu`, `FRKGrid`, `FRKKeyboard`, `FRKPinPad`, `FRKDialog`, `FRKPlayer`) handle their own keys. |
+| Player | `FRKPlayer` is generic (a URL in, callbacks out). `JFPlayer` still has its own implementation: it carries the Jellyfin PlaybackInfo / transcode / reporting logic and was not rebased, to keep that risk out of this change. |
 
 ## Log
 
@@ -58,6 +67,15 @@ build through JFCompat.h).
   - JFRemote `jfPlay:`: added a guard for an empty result list. `ordered[MIN(MAX(0,startIndex), count-1)]` indexed -1 and would crash when none of the requested Ids came back. Not a refactor change, found while reading.
   - Wrote `tools/check-compile.sh` (syntax/type check of framework + app + example with the Makefile's flags).
   - docs/08-debugging.md corrected to the real command syntax (`key <n>` takes the BRRemoteAction number) and `cmd.done`.
+- Third follow-up (no shell; the clean compile check above predates all of this):
+  - Split `FRKUI.h` into per-component headers (`FRKScreen.h`, `FRKImages.h`, `FRKRows.h`, `FRKMenu.h`, `FRKKeyboard.h`, `FRKPinPad.h`, `FRKTile.h`, `FRKGrid.h`, `FRKAppliance.h`); `FRKRows` moved out of `FRKMenu.m` into `FRKRows.m`; `FRKUI.h` imports them all, so `#import "FRKit.h"` is unchanged for callers.
+  - New: `FRKShelves` (from JFHome's shelf code, behaviour kept: focus survives reloads by section key, held Up stops at the top shelf, Up from the top shelf reaches the now-playing bar through `frkOnEdge`), `FRKTextField`, `FRKSlider`, `FRKDialog`, `FRKPlayer`.
+  - `JFHome.m`: removed `JFShelf`, `_scroller`, `_clip`, `_shelves`, `_row`; shelves are now an `FRKShelves` built in `jfBuild`; Select handling moved from `jfKey:` into `jfSelect:` (same actions); `jfFocus:` lights the bar or the shelves.
+  - `FRKImages` now accepts `file://` URLs. The old code cast every response to `NSHTTPURLResponse`, which would have crashed on a file URL; it now also checks the response class.
+  - `framework.mk` and the Makefiles link `AVFoundation`, `CoreMedia`, `CoreVideo` (needed by `FRKPlayer`; the main Makefile didn't link CoreVideo before).
+  - Example appliance is now the gallery (menu of components, a scene per feature, generated demo artwork in Caches, `scene <id>` debug command). `make install` now goes through `atv.sh` (plain scp can't negotiate with the box's ssh-rsa-only server). `make log` added. Icon generated by `make-icon.swift`.
+  - Copied the dev scripts into `framework/tools/` (they assume the repo root is their parent's parent: see known gaps) and added `capture-docs.sh`.
+  - Docs: `framework/README.md`, `docs/components/*.md` (14 pages), `docs/images/README.md`.
 
 ## Hand-off (stage 10)
 
@@ -85,13 +103,20 @@ Install with `make install IP=...` and watch `make log IP=...` throughout.
 - [ ] Settings persist across restarts (bitrate, surround, direct play, lock exit); "lock exit" makes Menu stay in the app.
 - [ ] Debug channel: `touch` the flag file, then `tools/drive.sh` snap/key/hold/open/vframe work (prefix `jf`).
 - [ ] Memory and long run: leave it 30+ minutes browsing large libraries; no jetsam kill.
-- [ ] Example appliance: builds, installs next to JellyfinTV, shows an "Example" icon in the main menu, and opens a screen titled "Example" saying "Hello world!"; Menu goes back.
+- [ ] Home (now on `FRKShelves`): shelves look and scroll as before; focus keeps its place after a background refresh; Up from the top shelf moves to the now-playing bar and Down returns; held Up stops at the top shelf; Select opens items, Search, Switch Profile, Settings and Exit as before; Play/Pause opens Settings; the shelves shrink when the bar appears.
+- [ ] Example gallery: builds, installs, shows its icon; every scene opens and Menu leaves it (menu, keyboards, PIN pads, tiles, grid, shelves, text fields, sliders, the five dialogs, the three player scenes).
+- [ ] `FRKPlayer` (gallery): plays the sample stream; Select pauses; Left/Right seek; Up shows the controls; `frkShowsControls = NO` shows video only and the remote still works; Menu stops.
+- [ ] Screenshots: `framework/tools/capture-docs.sh <ip>` produces `framework/docs/images/*.png`; spot-check that the doc pages show them.
+- [ ] Example appliance: builds, installs next to JellyfinTV, shows an "Example" icon in the main menu.
 
 ### 3. Known gaps and risks
 
-- Compile check (syntax/type) passed with 0 errors and 0 warnings. Nothing has been linked or run on a device since the refactor.
+- Compile check (syntax/type) passed with 0 errors and 0 warnings, **before stages 11-14**. Those are written but unchecked: run `bash tools/check-compile.sh`. Nothing has been linked or run on a device since the refactor.
+- Riskiest new code: `FRKPlayer.m` (AVFoundation API use, KVO, debug frame via `CVPixelBuffer`), `FRKDialog.m` (largest new file), and the `JFHome.m` port (block captures of `h->_bar` / `h->_barFocus`).
+- `framework/tools/` holds copies of the repo's scripts. The ones that need the repo root (`check-compile.sh`, `migrate-names.sh`, `setup-sdk.sh`, `install.sh`, `drive.sh`, `redeploy.sh`) now find it by walking up to the directory containing `framework/framework.mk`, so they work from either `tools/` or `framework/tools/` (first run of the `framework/tools/` copy of `check-compile.sh` from `framework/` failed before this fix: it `cd`'d to `framework/` and found no sources). The copies must be kept in step with the originals by hand.
+- `capture-docs.sh` has never run. It depends on the debug channel's `scene` command, `sips`, and the default sample stream still being served (`--video` overrides it). Scenes that need key navigation (`shelves-moved`, `slider-adjusted`, `dialog-form-focus`) assume the first key press lands where expected; check those images.
+- `JFPlayer` and `FRKPlayer` are separate implementations; fixes to one don't reach the other.
 - `src/JFCompat.h` is still in place. `tools/migrate-names.sh` removes it but has never been run (dry run first, commit before `--apply`).
-- `framework/example/Makefile`'s `install` target uses plain scp; the repo's own `tools/install.sh` is the proven path.
 - `FRKWebSocket -close` queues a close frame and tears the streams down immediately, so the frame may not be flushed (the server sees a dropped connection). Probably carried over from the original; not compared.
 - Screens in `src/` that override `frkBuild`/`frkAppear:` without `super` (e.g. `JFList`) ignore the `frkOnBuild`/`frkOnAppear` blocks. Harmless for the app (it sets none); matters only if blocks are added later.
 - `FRKImages` has no memory-warning handling beyond `NSCache`'s own eviction.

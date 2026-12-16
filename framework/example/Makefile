@@ -6,17 +6,20 @@
 #   make log IP=...        follow the app log
 #   make icon              regenerate Resources/AppIcon.png (needs `swift`)
 #
-# The app shows an "Example" icon in the main menu and opens a "Hello world!" screen.
+# The app shows an "Example" icon in the main menu. It opens a gallery: a menu of every FRKit
+# component with one scene per feature (src/Scenes.m).
 
 SDK      ?= ../../vendor/sdk/iPhoneOS9.3.sdk
 TARGET   := armv7-apple-ios8.0
 NAME     := ExampleTV
 BUNDLE   := build/$(NAME).frappliance
-OBJS     := build/obj/Example.o
+SRCS     := $(wildcard src/*.m)
+OBJS     := $(patsubst src/%.m,build/obj/%.o,$(SRCS))
 CFLAGS   := -target $(TARGET) -isysroot $(SDK) -fobjc-arc -Os -g -Wall -Wno-unused-function \
             -Wno-deprecated-declarations -Wno-objc-property-no-attribute
 LDFLAGS  := -target $(TARGET) -isysroot $(SDK) -bundle -undefined dynamic_lookup \
-            -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics -Wl,-w
+            -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics \
+            -framework AVFoundation -framework CoreMedia -framework CoreVideo -Wl,-w
 DEST     := /Applications/AppleTV.app/Appliances/$(NAME).frappliance
 KEY      := com.apple.frontrow.appliance.exampletv
 ICON     := Resources/AppIcon.png
@@ -32,7 +35,7 @@ all: $(BUNDLE)
 $(SDK):
 	@echo "SDK missing: run tools/setup-sdk.sh from the repository root first"; exit 1
 
-build/obj/%.o: src/%.m $(FRK_HDRS) | $(SDK)
+build/obj/%.o: src/%.m src/Gallery.h $(FRK_HDRS) | $(SDK)
 	@mkdir -p build/obj
 	clang $(CFLAGS) -c $< -o $@
 

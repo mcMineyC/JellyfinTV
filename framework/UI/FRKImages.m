@@ -1,4 +1,4 @@
-// Image loading: network + memory cache + off-main-thread decoding.
+// Image loading: network (and local file) + memory cache + off-main-thread decoding.
 
 #import "FRKit.h"
 
@@ -76,8 +76,8 @@ static NSString *gDiskCacheName = @"FRKitImages";
     if (cached) { view.image = cached; return; }
     view.image = nil;
     __weak UIImageView *weakView = view;
-    NSURLSessionDataTask *task = [[self session] dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
-        if (err || !data.length || [(NSHTTPURLResponse *)resp statusCode] != 200) return;
+    // Shared by the network and file paths: decode, cache, and show it if the view still wants this URL.
+    void (^finish)(NSData *) = ^(NSData *data) {
         UIImage *img = [self decode:data size:px radius:radius];
         if (!img) return;
         [[self cache] setObject:img forKey:key cost:(NSUInteger)(img.size.width * img.size.height * 4)];
@@ -89,6 +89,17 @@ static NSString *gDiskCacheName = @"FRKitImages";
             v.alpha = 0;
             [UIView animateWithDuration:0.2 animations:^{ v.alpha = 1; }];
         });
+    };
+    if (url.isFileURL) {                      // local files skip the network and its cache
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            NSData *data = [NSData dataWithContentsOfURL:url];
+            if (data.length) finish(data);
+        });
+        return;
+    }
+    NSURLSessionDataTask *task = [[self session] dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
+        if (err || !data.length || ![resp isKindOfClass:[NSHTTPURLResponse class]] || [(NSHTTPURLResponse *)resp statusCode] != 200) return;
+        finish(data);
     }];
     objc_setAssociatedObject(view, &kImageTaskKey, task, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [task resume];

@@ -46,18 +46,6 @@ JFScreen *JFScreenForItem(NSDictionary *item) {
     return nil;
 }
 
-@interface JFShelf : NSObject
-@property (nonatomic, copy) NSString *key, *title;
-@property (nonatomic, copy) NSArray *items;
-@property (nonatomic) JFTileStyle style;
-@property (nonatomic, strong) UIView *view, *strip;
-@property (nonatomic, strong) NSMutableArray *tiles;
-@property (nonatomic) NSInteger col;
-@property (nonatomic) CGFloat y;
-@end
-@implementation JFShelf
-@end
-
 // ---- now-playing bar ---------------------------------------------------------
 // Full-width strip at the top of Home: the music while it plays, otherwise the
 // last video watched (kept across leaving the player and the app) to resume.
@@ -181,12 +169,9 @@ JFScreen *JFScreenForItem(NSDictionary *item) {
 
 @implementation JFHome {
     UILabel *_logo, *_who;
-    UIView *_scroller;
-    NSMutableArray *_shelves;
-    NSInteger _row;
+    FRKShelves *_shelfView;    // the shelves (toolkit component); focus moves to the bar through its edge block
     NSUInteger _loadGen;
     BOOL _loading;
-    UIView *_clip;
     JFNowBar *_bar;            // pinned under the header: music playing, or the last video
     BOOL _barFocus;
     NSTimer *_barTimer;
@@ -202,15 +187,21 @@ JFScreen *JFScreenForItem(NSDictionary *item) {
     _who.textAlignment = NSTextAlignmentRight;
     _who.frame = CGRectMake(s.width - JFP(660), JFP(44), JFP(600), JFP(26));
     [self.jfRoot addSubview:_who];
-    _clip = [[UIView alloc] initWithFrame:CGRectMake(0, JFP(96), s.width, s.height - JFP(96))];
-    _clip.clipsToBounds = YES;
-    [self.jfRoot addSubview:_clip];
-    _scroller = [[UIView alloc] initWithFrame:_clip.bounds];
-    [_clip addSubview:_scroller];
+    _shelfView = [[FRKShelves alloc] initWithFrame:CGRectMake(0, JFP(96), s.width, s.height - JFP(96))];
+    __weak JFHome *me = self;
+    _shelfView.frkMakeTile = ^FRKTile *(FRKTileStyle style) { return [[JFTile alloc] initWithStyle:style]; };
+    _shelfView.frkConfigureTile = ^(FRKTile *tile, id item, FRKShelfSection *section) { ((JFTile *)tile).jfItem = item; };
+    _shelfView.frkOnSelect = ^(FRKShelves *shelves, FRKShelfSection *section, id item, NSInteger index) { [me jfSelect:item]; };
+    _shelfView.frkOnOptions = ^(FRKShelves *shelves) { [me jfPush:JFSettingsScreen()]; };
+    _shelfView.frkOnEdge = ^(FRKShelves *shelves, FRKKey key, BOOL isRepeat) {
+        // Up from the top shelf goes to the bar; a held Up stops at the top shelf.
+        JFHome *h = me;
+        if (h && key == FRKKeyUp && !isRepeat && !h->_bar.hidden) { h->_barFocus = YES; [h jfFocus:YES]; }
+    };
+    [self.jfRoot addSubview:_shelfView];
     _bar = [[JFNowBar alloc] initWithFrame:CGRectMake(JFP(60), JFP(96), s.width - JFP(120), [JFNowBar height])];
     _bar.hidden = YES;
     [self.jfRoot addSubview:_bar];
-    _shelves = [NSMutableArray array];
 }
 
 // Show or hide the bar; the shelves take whatever room is left below it.
@@ -222,10 +213,7 @@ JFScreen *JFScreenForItem(NSDictionary *item) {
     _bar.hidden = !on;
     if (on) [_bar jfRefresh];
     else _barFocus = NO;
-    _clip.frame = CGRectMake(0, top, s.width, s.height - top);
-    CGRect f = _scroller.frame;
-    f.size.height = _clip.bounds.size.height;
-    _scroller.frame = f;
+    _shelfView.frame = CGRectMake(0, top, s.width, s.height - top);
     [self jfFocus:NO];
 }
 
@@ -264,9 +252,7 @@ JFScreen *JFScreenForItem(NSDictionary *item) {
 - (void)jfMusicChanged { if ([self jfAlive]) [self jfLayoutBar]; }
 
 - (void)jfClear {
-    for (JFShelf *sh in _shelves) [sh.view removeFromSuperview];
-    [_shelves removeAllObjects];
-    _row = 0;
+    [_shelfView frkSetSections:@[]];
 }
 
 - (void)jfReload {
@@ -275,7 +261,7 @@ JFScreen *JFScreenForItem(NSDictionary *item) {
     NSUInteger gen = ++_loadGen;
     JFAPI *api = [JFAPI shared];
     NSString *uid = api.userId;
-    if (!_shelves.count) { [self jfNotice:nil]; [self jfBusy:YES]; }
+    if (!_shelfView.frkSections.count) { [self jfNotice:nil]; [self jfBusy:YES]; }
 
     NSMutableDictionary *out = [NSMutableDictionary dictionary];
     dispatch_group_t group = dispatch_group_create();
@@ -315,7 +301,7 @@ JFScreen *JFScreenForItem(NSDictionary *item) {
         if (gen != self->_loadGen || ![[JFAPI shared] signedIn]) return;
         [self jfBusy:NO];
         if (!out[@"views"]) {
-            if (!self->_shelves.count)
+            if (!self->_shelfView.frkSections.count)
                 [self jfNotice:[NSString stringWithFormat:@"Could not reach the server.\n%@\n\nPress Select to retry, or Play/Pause for settings.", JFErrorText(firstError)]];
             return;
         }
@@ -324,20 +310,10 @@ JFScreen *JFScreenForItem(NSDictionary *item) {
 }
 
 - (void)jfShow:(NSDictionary *)data {
-    // Remember where focus was so a refresh doesn't move it.
-    JFShelf *cur = _row < (NSInteger)_shelves.count ? _shelves[_row] : nil;
-    NSString *curKey = cur.key;
-    NSMutableDictionary *cols = [NSMutableDictionary dictionary];
-    for (JFShelf *sh in _shelves) cols[sh.key] = @(sh.col);
-    [self jfClear];
     [self jfNotice:nil];
-
+    NSMutableArray *sections = [NSMutableArray array];
     void (^add)(NSString *, NSString *, NSArray *, JFTileStyle) = ^(NSString *key, NSString *title, NSArray *items, JFTileStyle style) {
-        if (!items.count) return;
-        JFShelf *sh = [[JFShelf alloc] init];
-        sh.key = key; sh.title = title; sh.items = items; sh.style = style;
-        sh.col = MIN([cols[key] integerValue], (NSInteger)items.count - 1);
-        [self->_shelves addObject:sh];
+        if (items.count) [sections addObject:[FRKShelfSection sectionWithKey:key title:title items:items style:style]];
     };
     add(@"resume", @"Continue Watching", data[@"resume"], JFTileThumb);
     add(@"nextup", @"Next Up", data[@"nextup"], JFTileThumb);
@@ -351,62 +327,41 @@ JFScreen *JFScreenForItem(NSDictionary *item) {
                                @{@"Name": @"Switch Profile", @"_action": @"profiles"},
                                @{@"Name": @"Settings", @"_action": @"settings"},
                                @{@"Name": @"Exit", @"_action": @"exit"}], JFTileAction);
-
-    CGFloat y = JFP(8), width = _scroller.bounds.size.width;
-    for (JFShelf *sh in _shelves) {
-        CGSize ts = [JFTile sizeForStyle:sh.style];
-        CGFloat h = JFP(40) + ts.height + JFP(34);
-        sh.y = y;
-        sh.view = [[UIView alloc] initWithFrame:CGRectMake(0, y, width, h)];
-        UILabel *t = JFLabel(JFFont(22), JFColorText, 1);
-        t.text = sh.title;
-        t.frame = CGRectMake(JFP(60), 0, width - JFP(120), JFP(28));
-        [sh.view addSubview:t];
-        sh.strip = [[UIView alloc] initWithFrame:CGRectMake(0, JFP(46), width, ts.height)];
-        [sh.view addSubview:sh.strip];
-        sh.tiles = [NSMutableArray array];
-        CGFloat x = JFP(60);
-        for (NSDictionary *item in sh.items) {
-            JFTile *tile = [[JFTile alloc] initWithStyle:sh.style];
-            tile.frame = CGRectMake(x, 0, ts.width, ts.height);
-            tile.jfItem = item;
-            [sh.strip addSubview:tile];
-            [sh.tiles addObject:tile];
-            x += ts.width + JFP(24);
-        }
-        [_scroller addSubview:sh.view];
-        y += h;
-    }
-    _row = 0;
-    for (NSUInteger i = 0; i < _shelves.count; i++) if ([[_shelves[i] key] isEqualToString:curKey]) _row = i;
+    // The shelves keep focus where it was (matched by section key) across the refresh.
+    [_shelfView frkSetSections:sections];
     [self jfFocus:NO];
 }
 
 - (void)jfFocus:(BOOL)animated {
     [_bar setJfLit:_barFocus && !_bar.hidden animated:animated];
-    if (!_shelves.count) return;
-    JFShelf *cur = _shelves[_row];
-    CGFloat width = _scroller.bounds.size.width;
-    void (^move)(void) = ^{
-        CGRect f = self->_scroller.frame;
-        f.origin.y = -cur.y + JFP(8);
-        self->_scroller.frame = f;
-        JFTile *tile = cur.tiles[cur.col];
-        CGRect sf = cur.strip.frame;
-        CGFloat left = CGRectGetMinX(tile.frame) + sf.origin.x, right = CGRectGetMaxX(tile.frame) + sf.origin.x;
-        if (right > width - JFP(60)) sf.origin.x -= right - (width - JFP(60));
-        else if (left < JFP(60)) sf.origin.x += JFP(60) - left;
-        cur.strip.frame = sf;
-    };
-    if (animated) [UIView animateWithDuration:0.2 delay:0 options:UIViewAnimationOptionBeginFromCurrentState animations:move completion:nil];
-    else move();
-    for (JFShelf *sh in _shelves)
-        for (NSUInteger i = 0; i < sh.tiles.count; i++)
-            [sh.tiles[i] setJfLit:(!self->_barFocus && sh == cur && (NSInteger)i == sh.col) animated:animated];
+    _shelfView.frkFocused = !_barFocus;
+    [_shelfView frkRefocus:animated];
 }
 
 // Leaving the app is JFExitApp (JFProfiles.m): the exit item and, unless the user turned on
 // "Prevent accidental exit" in Settings, Menu.
+
+// A shelf item was selected.
+- (void)jfSelect:(NSDictionary *)item {
+    NSString *action = item[@"_action"];
+    if ([action isEqualToString:@"settings"]) { [self jfPush:JFSettingsScreen()]; return; }
+    if ([action isEqualToString:@"profiles"]) { JFShowProfiles(self); return; }
+    if ([action isEqualToString:@"exit"]) { JFExitApp(self); return; }
+    if ([action isEqualToString:@"search"]) {
+        __weak JFHome *me = self;
+        [self jfPush:[[JFKeyboard alloc] initWithTitle:@"Search" text:@"" secure:NO done:^(NSString *text) {
+            if (!text.length) return;
+            NSDictionary *p = @{@"userId": [JFAPI shared].userId, @"searchTerm": text, @"Recursive": @"true",
+                                @"IncludeItemTypes": @"Movie,Series,Episode,BoxSet,MusicAlbum,MusicArtist,Audio", @"Fields": JF_LIST_FIELDS};
+            JFGrid *g = [[JFGrid alloc] initWithTitle:[NSString stringWithFormat:@"Results for “%@”", text] path:@"/Items" params:p];
+            dispatch_async(dispatch_get_main_queue(), ^{ [me jfPush:g]; });
+        }]];
+        return;
+    }
+    JFScreen *next = JFScreenForItem(item);
+    if (next) [self jfPush:next];
+    else [self jfToast:@"This library type isn't supported on Apple TV."];
+}
 
 - (BOOL)jfKey:(JFKey)key repeat:(BOOL)isRepeat {
     JFAPI *api = [JFAPI shared];
@@ -422,7 +377,7 @@ JFScreen *JFScreenForItem(NSDictionary *item) {
                 if (p) [self jfPush:p];
                 return YES;
             }
-            case JFKeyDown: if (_shelves.count) { _barFocus = NO; [self jfFocus:YES]; } return YES;
+            case JFKeyDown: if (_shelfView.frkSections.count) { _barFocus = NO; [self jfFocus:YES]; } return YES;
             default: return YES;
         }
     }
@@ -433,50 +388,19 @@ JFScreen *JFScreenForItem(NSDictionary *item) {
             case JFKeyPlayPause: [m togglePause]; [_bar jfRefresh]; return YES;
             case JFKeyLeft: if (!isRepeat) [m previous]; return YES;
             case JFKeyRight: if (!isRepeat) [m next]; return YES;
-            case JFKeyDown: if (_shelves.count) { _barFocus = NO; [self jfFocus:YES]; } return YES;
+            case JFKeyDown: if (_shelfView.frkSections.count) { _barFocus = NO; [self jfFocus:YES]; } return YES;
             default: return YES;
         }
     }
-    if (!_shelves.count) {
+    if (!_shelfView.frkSections.count) {
         if (key == JFKeyPlayPause) { [self jfPush:JFSettingsScreen()]; return YES; }
         if (key == JFKeySelect) { [self jfReload]; return YES; }
         if (key == JFKeyUp && !_bar.hidden) { _barFocus = YES; [self jfFocus:YES]; return YES; }
         return NO;
     }
-    JFShelf *cur = _shelves[_row];
-    if (key == JFKeyPlayPause) { [self jfPush:JFSettingsScreen()]; return YES; }
-    switch (key) {
-        case JFKeyUp:
-            if (_row > 0) { _row--; [self jfFocus:YES]; }
-            else if (!_bar.hidden && !isRepeat) { _barFocus = YES; [self jfFocus:YES]; }   // a held Up stops at the top row
-            return YES;
-        case JFKeyDown: if (_row + 1 < (NSInteger)_shelves.count) { _row++; [self jfFocus:YES]; } return YES;
-        case JFKeyLeft: if (cur.col > 0) { cur.col--; [self jfFocus:YES]; } return YES;
-        case JFKeyRight: if (cur.col + 1 < (NSInteger)cur.items.count) { cur.col++; [self jfFocus:YES]; } return YES;
-        case JFKeySelect: {
-            NSDictionary *item = cur.items[cur.col];
-            NSString *action = item[@"_action"];
-            if ([action isEqualToString:@"settings"]) { [self jfPush:JFSettingsScreen()]; return YES; }
-            if ([action isEqualToString:@"profiles"]) { JFShowProfiles(self); return YES; }
-            if ([action isEqualToString:@"exit"]) { JFExitApp(self); return YES; }
-            if ([action isEqualToString:@"search"]) {
-                __weak JFHome *me = self;
-                [self jfPush:[[JFKeyboard alloc] initWithTitle:@"Search" text:@"" secure:NO done:^(NSString *text) {
-                    if (!text.length) return;
-                    NSDictionary *p = @{@"userId": [JFAPI shared].userId, @"searchTerm": text, @"Recursive": @"true",
-                                        @"IncludeItemTypes": @"Movie,Series,Episode,BoxSet,MusicAlbum,MusicArtist,Audio", @"Fields": JF_LIST_FIELDS};
-                    JFGrid *g = [[JFGrid alloc] initWithTitle:[NSString stringWithFormat:@"Results for “%@”", text] path:@"/Items" params:p];
-                    dispatch_async(dispatch_get_main_queue(), ^{ [me jfPush:g]; });
-                }]];
-                return YES;
-            }
-            JFScreen *next = JFScreenForItem(item);
-            if (next) [self jfPush:next];
-            else [self jfToast:@"This library type isn't supported on Apple TV."];
-            return YES;
-        }
-        default: return NO;
-    }
+    // Arrows, Select (jfSelect:) and Play/Pause (settings) are handled by the shelves; Up from the
+    // top shelf reaches the bar through the shelves' edge block (see jfBuild).
+    return [_shelfView frkKey:key repeat:isRepeat];
 }
 
 @end

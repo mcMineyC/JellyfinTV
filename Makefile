@@ -17,7 +17,7 @@ CFLAGS   := -target $(TARGET) -isysroot $(SDK) -fobjc-arc -Os -g -Wall -Wno-unus
             -Wno-deprecated-declarations -Wno-objc-property-no-attribute -Isrc
 # Linked without -fobjc-arc on purpose: the driver would demand libarclite, which iOS 8 doesn't need.
 LDFLAGS  := -target $(TARGET) -isysroot $(SDK) -bundle -undefined dynamic_lookup \
-            -framework Foundation -framework UIKit -framework AVFoundation -framework CoreMedia \
+            -framework Foundation -framework UIKit -framework AVFoundation -framework CoreMedia -framework CoreVideo \
             -framework QuartzCore -framework CoreGraphics -Wl,-w
 ATV      := tools/atv.sh $(IP)
 DEST     := /Applications/AppleTV.app/Appliances/$(NAME).frappliance

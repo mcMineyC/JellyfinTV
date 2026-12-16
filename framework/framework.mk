@@ -15,7 +15,8 @@ FRK_SRCS    := $(wildcard $(FRK_DIR)/*/*.m)
 FRK_OBJS    := $(patsubst $(FRK_DIR)/%.m,build/obj/frk/%.o,$(FRK_SRCS))
 FRK_HDRS    := $(wildcard $(FRK_DIR)/*.h $(FRK_DIR)/*/*.h)
 FRK_CFLAGS  := -I$(FRK_DIR)
-FRK_LDFLAGS := -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics
+FRK_LDFLAGS := -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics \
+               -framework AVFoundation -framework CoreMedia -framework CoreVideo
 
 build/obj/frk/%.o: $(FRK_DIR)/%.m $(FRK_HDRS) | $(SDK)
 	@mkdir -p $(dir $@)

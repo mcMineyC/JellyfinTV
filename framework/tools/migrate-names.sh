@@ -12,7 +12,12 @@
 # comments. The dry run lists those so you can review them.
 
 set -euo pipefail
-cd "$(dirname "$0")/.."
+# Find the repo root (the directory holding framework/framework.mk) whether this copy lives in
+# tools/ or framework/tools/.
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+while [ "$ROOT" != "/" ] && [ ! -f "$ROOT/framework/framework.mk" ]; do ROOT="$(dirname "$ROOT")"; done
+[ -f "$ROOT/framework/framework.mk" ] || { echo "run this from inside the JellyfinTV repository"; exit 1; }
+cd "$ROOT"
 
 COMPAT=src/JFCompat.h
 APPLY=0

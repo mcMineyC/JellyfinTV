@@ -1,25 +1,39 @@
-// Minimal FRKit appliance: an icon in the main menu that opens one screen saying "Hello world!".
-// Build from framework/example with `make`. See ../docs/01-getting-started.md.
+// The FRKit gallery appliance: an "Example" icon in the main menu that opens a menu of every component
+// and, under each, one scene per feature (see Scenes.m). Build from framework/example with `make`.
+// `tools/capture-docs.sh` drives it over SSH to take the screenshots used in docs/images/.
 
-#import "FRKit.h"
+#import "Gallery.h"
 
-// Menu goes back: an FRKScreen pops itself when no key block handles Menu.
+static FRKScreen *MakeGroupMenu(NSString *group) {
+    FRKMenu *menu = [FRKMenu menuWithTitle:group items:nil];
+    __weak FRKMenu *weak = menu;
+    menu.frkItemsBlock = ^NSArray *{
+        NSMutableArray *items = [NSMutableArray array];
+        for (NSDictionary *scene in GalleryScenes()) {
+            if (![scene[@"group"] isEqualToString:group]) continue;
+            [items addObject:[FRKMenuItem title:scene[@"title"] value:@"›" action:^{
+                GallerySceneBuilder build = scene[@"build"];
+                [weak frkPush:build()];
+            }]];
+        }
+        return items;
+    };
+    menu.frkFooter = [NSString stringWithFormat:@"docs/components/%@.md", [group substringFromIndex:3]];
+    return menu;
+}
+
 static FRKScreen *MakeHome(void) {
-    return [FRKScreen screenWithBuild:^(FRKScreen *screen) {
-        CGSize s = screen.frkRoot.bounds.size;
-
-        UILabel *title = FRKLabel(FRKLightFont(36), FRKColorText, 1);
-        title.textAlignment = NSTextAlignmentCenter;
-        title.text = @"Example";
-        title.frame = CGRectMake(0, FRKP(60), s.width, FRKP(48));
-        [screen.frkRoot addSubview:title];
-
-        UILabel *hello = FRKLabel(FRKFont(64), FRKColorText, 1);
-        hello.textAlignment = NSTextAlignmentCenter;
-        hello.text = @"Hello world!";
-        hello.frame = CGRectMake(0, (s.height - FRKP(90)) / 2, s.width, FRKP(90));
-        [screen.frkRoot addSubview:hello];
-    }];
+    FRKMenu *menu = [FRKMenu menuWithTitle:@"FRKit Gallery" items:nil];
+    __weak FRKMenu *weak = menu;
+    menu.frkItemsBlock = ^NSArray *{
+        NSMutableArray *items = [NSMutableArray array];
+        for (NSString *group in GalleryGroups()) {
+            [items addObject:[FRKMenuItem title:group value:@"›" action:^{ [weak frkPush:MakeGroupMenu(group)]; }]];
+        }
+        return items;
+    };
+    menu.frkFooter = @"One scene per component feature";
+    return menu;
 }
 
 @interface ExampleAppliance : FRKAppliance
@@ -39,6 +53,13 @@ static FRKScreen *MakeHome(void) {
 __attribute__((constructor))
 static void ExampleInit(void) {
     @autoreleasepool {
-        FRKRuntimeStart([FRKConfig configWithAppName:@"ExampleTV"], nil);
+        if (!FRKRuntimeStart([FRKConfig configWithAppName:@"ExampleTV"], nil)) return;
+        // Debug channel command: `scene <id>` pushes a scene on top of whatever is showing.
+        [FRKDebug registerCommand:@"scene" handler:^(NSArray *args) {
+            NSDictionary *scene = args.count ? GalleryScene(args[0]) : nil;
+            if (!scene) { FRKLog(@"scene: unknown id %@", args.firstObject); return; }
+            GallerySceneBuilder build = scene[@"build"];
+            [FRKApplicationStack() pushController:build()];
+        }];
     }
 }
