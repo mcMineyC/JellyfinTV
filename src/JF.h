@@ -1,13 +1,13 @@
 #import <UIKit/UIKit.h>
 #import <AVFoundation/AVFoundation.h>
 #import <QuartzCore/QuartzCore.h>
-#import "FRKit.h"           // the reusable toolkit in framework/
+#import "FRKit.h"           // the reusable toolkit: the FRKit submodule
 #import "JFCompat.h"        // old JF* names for the toolkit (temporary, see JFCompat.h)
 
 #define JF_VERSION @"1.0.0"
 
 // Generic pieces (runtime, logging, metrics, screens, menus, keyboard, PIN pad, tiles, grids,
-// images, WebSocket, HTTP, settings storage, debug channel) live in framework/. What follows is
+// images, WebSocket, HTTP, settings storage, debug channel) live in FRKit/. What follows is
 // Jellyfin-specific.
 
 // ---- Jellyfin API ------------------------------------------------------------

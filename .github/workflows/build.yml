@@ -17,6 +17,9 @@ jobs:
       - uses: actions/checkout@v4
         # The BackRow header submodule is reference material only; the build doesn't need it.
 
+      - name: Fetch FRKit
+        run: git submodule update --init --depth 1 FRKit
+
       - name: Cache the iOS SDK
         id: sdk
         uses: actions/cache@v4

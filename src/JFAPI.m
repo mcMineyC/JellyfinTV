@@ -25,8 +25,8 @@ NSString *JFErrorText(NSError *e) {
 }
 
 @implementation JFAPI {
-    FRKHTTPClient *_http;         // framework/Net: JSON over HTTP
-    FRKSettings *_settings;       // framework/Storage: the global settings plist
+    FRKHTTPClient *_http;         // FRKit/Net: JSON over HTTP
+    FRKSettings *_settings;       // FRKit/Storage: the global settings plist
 }
 
 + (JFAPI *)shared {

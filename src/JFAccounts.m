@@ -8,7 +8,7 @@
 #define JF_ACCOUNTS @"/var/mobile/Library/Preferences/org.jellyfin.atv3.accounts.json"
 #define JF_PREFS    @"/var/mobile/Library/Preferences/org.jellyfin.atv3.plist"
 
-// The profiles file, as one JSON document (framework/Storage).
+// The profiles file, as one JSON document (FRKit/Storage).
 static FRKJSONStore *JFAccountsStore(void) {
     static FRKJSONStore *s; static dispatch_once_t once;
     dispatch_once(&once, ^{ s = [[FRKJSONStore alloc] initWithPath:JF_ACCOUNTS]; });

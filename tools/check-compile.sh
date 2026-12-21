@@ -14,9 +14,9 @@ SDK=vendor/sdk/iPhoneOS9.3.sdk
 [ -d "$SDK" ] || { echo "SDK missing: run tools/setup-sdk.sh first"; exit 1; }
 
 FLAGS="-target armv7-apple-ios8.0 -isysroot $SDK -fobjc-arc -Os -Wall -Wno-unused-function \
--Wno-deprecated-declarations -Wno-objc-property-no-attribute -Iframework -Isrc"
+-Wno-deprecated-declarations -Wno-objc-property-no-attribute -IFRKit -IFRKit/example/src -Isrc"
 
-if [ $# -gt 0 ]; then FILES="$*"; else FILES=$(ls framework/*/*.m src/*.m framework/example/src/*.m); fi
+if [ $# -gt 0 ]; then FILES="$*"; else FILES=$(ls FRKit/{Core,Debug,Net,Storage,UI}/*.m src/*.m FRKit/example/src/*.m); fi
 
 errors=0; warned=0; checked=0
 for f in $FILES; do

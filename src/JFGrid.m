@@ -1,4 +1,4 @@
-// JFGrid: the toolkit's paged grid (framework/UI/FRKGrid.m) fed from a Jellyfin /Items query,
+// JFGrid: the toolkit's paged grid (FRKit/UI/FRKGrid.m) fed from a Jellyfin /Items query,
 // with the sort and filter menu.
 
 #import "JF.h"

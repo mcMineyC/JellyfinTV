@@ -6,7 +6,7 @@
 #   tools/migrate-names.sh --apply    rewrite src/*.m and src/JF.h in place (commit first!)
 #
 # After --apply: delete src/JFCompat.h, remove its #import from src/JF.h, drop it from the Makefile
-# dependency line, then build. See framework/docs/09-migration.md.
+# dependency line, then build. See docs/frkit-migration.md.
 #
 # Limits: it is a word-boundary text replace, so it also rewrites matches inside string literals and
 # comments. The dry run lists those so you can review them.

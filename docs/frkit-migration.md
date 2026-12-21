@@ -1,6 +1,6 @@
 # 09 Migration: JF* to FRK*
 
-During the refactor the generic UI toolkit moved from `src/` to `framework/` and its names changed:
+During the refactor the generic UI toolkit moved from `src/` to `framework/` (since split out into the FRKit submodule, `FRKit/`) and its names changed:
 `JF*` types, functions and colours became `FRK*`, and `jf*` members became `frk*`. The screens that
 were not touched (Home, Detail, Player, Music, ...) compile unchanged because `src/JFCompat.h` maps
 the old names onto the new ones with `#define` and `typedef`.

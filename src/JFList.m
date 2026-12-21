@@ -1,5 +1,5 @@
 // Series -> seasons, Season -> episodes: rows on the right, artwork and description of the
-// focused row on the left. (The generic rows and menu widgets live in framework/UI/FRKMenu.m.)
+// focused row on the left. (The generic rows and menu widgets live in FRKit/UI/FRKRows.m and FRKMenu.m.)
 
 #import "JF.h"
 

@@ -1,3 +1,6 @@
 [submodule "vendor/AppleTV-ExportPatch"]
 	path = vendor/AppleTV-ExportPatch
 	url = https://github.com/NSSpiral/AppleTV-ExportPatch.git
+[submodule "FRKit"]
+	path = FRKit
+	url = https://github.com/mcMineyC/FRKit.git

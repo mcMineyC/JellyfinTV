@@ -29,8 +29,9 @@ Name: **FRKit**, class/function prefix `FRK`. Members of `FRKScreen` subclasses 
 - [x] 13. New components: `FRKTextField`, `FRKSlider`, `FRKDialog` (alert / confirm / form), `FRKPlayer` (video player, `frkShowsControls` hides the controls) (written; not compile-checked, not run)
 - [x] 14. Gallery example: one scene per component feature (`framework/example/src/Scenes.m`), `scene <id>` debug command (written; not compile-checked, not run)
 - [x] 15. Docs: one page per component in `framework/docs/components/`, `04-widgets.md` as an index, `08-debugging.md` updated (written)
-- [ ] 16. Screenshots from a real Apple TV: `framework/tools/capture-docs.sh <ip>` writes `framework/docs/images/*.png` (**owner step**: needs the device; the pipeline is written but untested)
-- [ ] 17. Compile-check again after stages 11-14: `bash tools/check-compile.sh` (**owner step**)
+- [x] 16. Screenshots from a real Apple TV: `framework/tools/capture-docs.sh <ip>` writes `framework/docs/images/*.png` (29 images committed in "Finalise framework")
+- [x] 17. Compile-check again after stages 11-14: `bash tools/check-compile.sh`: 39 files, 0 errors, 0 warnings (2026-12-21); `make` links and signs
+- [x] 18. Split `framework/` into its own repository, FRKit (history kept with `git subtree split`), consumed here as the git submodule `FRKit/`. See "Stage 18" below.
 
 Legend: [x] files exist and were reviewed by hand on 2026-12-12. Stage 8 (syntax/type compile check) has since passed clean.
 Linking, signing and running on a device are still unverified: see the hand-off checklist below.
@@ -52,6 +53,21 @@ build through JFCompat.h).
 | Debug channel | `FRKDebug registerCommand:handler:`; JellyfinTV registers `open` and `vframe`, the gallery registers `scene`, `FRKPlayer` registers `vframe` when used. File names keep the `jf` prefix via `debugPrefix`, so `tools/drive.sh` and `tools/redeploy.sh` are unchanged. |
 | Components | One header + source each under `framework/UI/`; blocks for configuration, `frk`-prefixed members. Views (`FRKRows`, `FRKTile`, `FRKShelves`, `FRKTextField`, `FRKSlider`) take focus from their owner; screens (`FRKMenu`, `FRKGrid`, `FRKKeyboard`, `FRKPinPad`, `FRKDialog`, `FRKPlayer`) handle their own keys. |
 | Player | `FRKPlayer` is generic (a URL in, callbacks out). `JFPlayer` still has its own implementation: it carries the Jellyfin PlaybackInfo / transcode / reporting logic and was not rebased, to keep that risk out of this change. |
+
+## Stage 18: FRKit as a separate repository
+
+- `framework/` is gone. The toolkit lives in its own repository (`../FRKit` locally, planned remote
+  `https://github.com/mcMineyC/FRKit.git`) and is the submodule `FRKit/` here. Paths in this file that start
+  with `framework/` now mean `FRKit/`.
+- In FRKit: `appliance.mk` (a whole appliance build from a two-line Makefile; the example uses it), `framework.mk`
+  finds its own folder, tools find FRKit relative to themselves, CI builds the example. The JellyfinTV-only tool copies
+  (`migrate-names.sh`, `redeploy.sh`, `remote.py`, `probe_playback.py`, `make-icons.swift`) and the committed
+  `framework/vendor` symlink were removed there; the originals stay in `tools/`. `docs/09-migration.md` moved here as
+  `docs/frkit-migration.md`.
+- Here: `Makefile` uses `FRK_DIR := FRKit`, `tools/check-compile.sh` checks `FRKit/`, the CI workflow fetches the
+  submodule, README explains `--recursive`.
+- FRKit's `tools/drive.sh` and `tools/install.sh` now take the app name / bundle path, so they differ from the
+  copies in `tools/`, which stay JellyfinTV-specific.
 
 ## Log
 
@@ -111,9 +127,9 @@ Install with `make install IP=...` and watch `make log IP=...` throughout.
 
 ### 3. Known gaps and risks
 
-- Compile check (syntax/type) passed with 0 errors and 0 warnings, **before stages 11-14**. Those are written but unchecked: run `bash tools/check-compile.sh`. Nothing has been linked or run on a device since the refactor.
+- Compile check (syntax/type) passes with 0 errors and 0 warnings after stages 11-14 and 18, and `make` links and signs. JellyfinTV itself has not been run on a device since the refactor (the example gallery has: see the screenshots).
 - Riskiest new code: `FRKPlayer.m` (AVFoundation API use, KVO, debug frame via `CVPixelBuffer`), `FRKDialog.m` (largest new file), and the `JFHome.m` port (block captures of `h->_bar` / `h->_barFocus`).
-- `framework/tools/` holds copies of the repo's scripts. The ones that need the repo root (`check-compile.sh`, `migrate-names.sh`, `setup-sdk.sh`, `install.sh`, `drive.sh`, `redeploy.sh`) now find it by walking up to the directory containing `framework/framework.mk`, so they work from either `tools/` or `framework/tools/` (first run of the `framework/tools/` copy of `check-compile.sh` from `framework/` failed before this fix: it `cd`'d to `framework/` and found no sources). The copies must be kept in step with the originals by hand.
+- Resolved in stage 18: FRKit's `tools/` no longer copy this repo's scripts; they are generic and find FRKit relative to themselves.
 - `capture-docs.sh` has never run. It depends on the debug channel's `scene` command, `sips`, and the default sample stream still being served (`--video` overrides it). Scenes that need key navigation (`shelves-moved`, `slider-adjusted`, `dialog-form-focus`) assume the first key press lands where expected; check those images.
 - `JFPlayer` and `FRKPlayer` are separate implementations; fixes to one don't reach the other.
 - `src/JFCompat.h` is still in place. `tools/migrate-names.sh` removes it but has never been run (dry run first, commit before `--apply`).
