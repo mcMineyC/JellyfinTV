@@ -188,8 +188,7 @@ static FRKScreen *JFTopScreen(void) {
             dispatch_async(dispatch_get_main_queue(), ^{ [JFTopScreen() frkPush:p]; });
         } else if ([JFItemType(first) isEqualToString:@"Audio"]) {
             [[JFMusic shared] play:ordered index:[ordered indexOfObject:first] shuffle:[how isEqualToString:@"PlayShuffle"]];
-            if (![top isKindOfClass:[JFNowPlaying class]])
-                [top frkPush:[[JFNowPlaying alloc] initWithItems:nil index:0 shuffle:NO]];
+            [JFNowPlaying frkPresentSource:[JFMusic shared].sourceIdentifier];     // may be open on another app's source
         } else {
             [top frkToast:@"That item can't be played from another device."];
         }

@@ -104,6 +104,7 @@ JFPlayer *JFResumeLastVideo(void) {
     BOOL episode = [JFItemType(item) isEqualToString:@"Episode"];
     self.frkTitle = episode && item[@"SeriesName"] ? JFStr(item[@"SeriesName"]) : JFStr(item[@"Name"]);
     self.frkSubtitle = episode ? JFItemSubtitle(item, FRKTileThumb) : JFItemMeta(item);
+    self.frkArtURL = JFImageURL(item, FRKTileThumb, FRKP(420));      // for Now Playing
     self.frkDuration = [item[@"RunTimeTicks"] doubleValue] / 1e7;
 }
 

@@ -6,6 +6,7 @@ __attribute__((constructor))
 static void JFRuntimeInit(void) {
     @autoreleasepool {
         FRKConfig *config = [FRKConfig configWithAppName:@"JellyfinTV"];
+        config.displayName = @"Jellyfin";       // in Now Playing, also in other apps
         config.debugPrefix = @"jf";             // Caches/jfdebug, jfcmd, jfsnap.jpg: what tools/drive.sh expects
         FRKRuntimeStart(config, nil);
 

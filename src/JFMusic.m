@@ -1,5 +1,6 @@
 // Music: FRKit's audio queue (FRKAudioQueue) set up for Jellyfin, the album / playlist track list and the
-// music library menu. The Now Playing screen is FRKit's FRKNowPlaying.
+// music library menu. The Now Playing screen is FRKit's FRKNowPlaying. The queue publishes itself to
+// FRKMediaCenter, so other apps on the box can show and control it.
 //
 // Songs are asked for with the same PlaybackInfo call as video. MP3, AAC, ALAC
 // and WAV are streamed as-is; anything else (FLAC, Opus, Vorbis…) is converted
@@ -266,8 +267,10 @@ JFScreen *JFMusicLibraryScreen(NSDictionary *library) {
         NSString *uid = [JFAPI shared].userId ?: @"";
         NSString *fields = @"PrimaryImageAspectRatio,ChildCount";
         NSMutableArray *items = [NSMutableArray array];
-        if ([JFMusic shared].active)
-            [items addObject:[JFMenuItem title:@"Now Playing" value:@"›" action:^{
+        // Our music, or else whatever another app is playing.
+        FRKMediaSession *other = [JFMusic shared].active ? nil : [FRKMediaCenter current];
+        if ([JFMusic shared].active || other)
+            [items addObject:[JFMenuItem title:@"Now Playing" value:other ? other.name : @"›" action:^{
                 [wm jfPush:[[JFNowPlaying alloc] initWithItems:nil index:0 shuffle:NO]];
             }]];
         [items addObject:[JFMenuItem title:@"Albums" value:@"›" action:^{
