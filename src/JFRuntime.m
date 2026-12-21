@@ -9,12 +9,9 @@ static void JFRuntimeInit(void) {
         config.debugPrefix = @"jf";             // Caches/jfdebug, jfcmd, jfsnap.jpg: what tools/drive.sh expects
         FRKRuntimeStart(config, nil);
 
-        // App-specific debug commands (the toolkit provides snap, key, hold, wait, stack).
+        // App-specific debug commands (the toolkit provides snap, key, hold, wait, stack, and FRKPlayer adds vframe).
         [FRKDebug registerCommand:@"open" handler:^(NSArray *args) {
             [FRKApplicationStack() pushController:[[JFProfiles alloc] init]];     // the profile switcher
-        }];
-        [FRKDebug registerCommand:@"vframe" handler:^(NSArray *args) {
-            [[NSNotificationCenter defaultCenter] postNotificationName:@"JFDebugVideoFrame" object:nil];
         }];
     }
 }
