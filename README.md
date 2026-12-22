@@ -84,7 +84,7 @@ git tag v1.1.0 && git push origin v1.1.0
 | Album / playlist | Select or Play/Pause | Play from the highlighted song |
 | Now Playing | Select or Play/Pause | Pause / resume |
 | Now Playing | Left / Right | Previous / next song. Hold to seek. |
-| Now Playing | Down, or hold Select | Sources (every app that is playing), shuffle, repeat, stop, queue |
+| Now Playing | Down, or hold Select | Sources (every app that is playing), open the app that plays, shuffle, repeat, stop, queue |
 | Now Playing | Menu | Back (the music keeps playing) |
 | Home, now-playing bar (music) | Select / Play/Pause / Left, Right | Open Now Playing / pause / previous, next song |
 | Home, now-playing bar (video) | Select or Play/Pause | Resume the last video where you left it |
