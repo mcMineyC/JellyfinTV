@@ -22,25 +22,21 @@ The Apple TV must be jailbroken with Blackb0x and have:
 - SSH (Blackb0x default login: `root` / `alpine`; set `ATV_PASSWORD` if you changed it)
 - beigelist, which Kodi's package already installs
 
-You also need a Mac or Linux computer on the same network, with `ssh` and `git`.
+You also need a computer on the same network with `ssh` and `scp`.
 
-### From a prebuilt download
+### From a prebuilt package
 
-1. Download `JellyfinTV.frappliance.tar.gz`:
-   - **Release:** from the [latest release](https://github.com/mcMineyC/JellyfinTV/releases/latest).
-   - **Newest build:** from the latest successful run of the [Build workflow](https://github.com/mcMineyC/JellyfinTV/actions/workflows/build.yml). It's under "Artifacts", and you must be signed in to GitHub. GitHub wraps it in a zip, so unzip that first.
-2. Get the install scripts, unpack the download, and install:
+1. Download `JellyfinTV_<version>.deb` from the [releases](https://github.com/mcMineyC/JellyfinTV/releases).
+2. Copy it to the Apple TV and install it. The box runs an old OpenSSH, so the legacy algorithms have to be turned on:
 
    ```
-   git clone https://github.com/mcMineyC/JellyfinTV.git
-   cd JellyfinTV
-   mkdir -p dl && tar -xzf ~/Downloads/JellyfinTV.frappliance.tar.gz -C dl
-   tools/install.sh <apple-tv-ip> dl
+   scp -O -o HostKeyAlgorithms=+ssh-rsa -o KexAlgorithms=+diffie-hellman-group14-sha1 JellyfinTV_<version>.deb root@<apple-tv-ip>:/tmp/
+   ssh -o HostKeyAlgorithms=+ssh-rsa -o KexAlgorithms=+diffie-hellman-group14-sha1 root@<apple-tv-ip> 'dpkg -i /tmp/JellyfinTV_<version>.deb'
    ```
 
-   `tools/install.sh` copies the appliance into `AppleTV.app/Appliances` and installs its main-menu icon. Then it restarts the Apple TV's UI, and **Jellyfin** appears on the main menu. The box runs an old OpenSSH, and the script turns on the legacy key algorithms it needs.
+   This restarts the Apple TV's UI, and **Jellyfin** appears on the main menu.
 
-To update, repeat with a newer download. To remove the app: `make uninstall IP=<apple-tv-ip>`.
+To update, install a newer package. To remove the app: `dpkg -r com.jellyfintv` on the Apple TV. Accounts and settings are kept.
 
 ### From source
 
@@ -56,13 +52,17 @@ make uninstall IP=<apple-tv-ip>
 
 `vendor/AppleTV-ExportPatch` is a submodule containing runtime header dumps of BackRow and the other Apple TV frameworks. It's reference material for `src/BackRow.h` and isn't needed to build (`git submodule update --init vendor/AppleTV-ExportPatch` fetches it).
 
-### Continuous builds
+### Continuous builds and releases
 
-`.github/workflows/build.yml` builds the app on every push to `main`, on pull requests, and on manual runs. It runs on a macOS runner, the same way as above, with the patched SDK cached between runs. Each run uploads `JellyfinTV.frappliance.tar.gz` as an artifact. Pushing a `v*` tag also creates a GitHub release for that tag and attaches the build to it:
+`.github/workflows/build.yml` builds the app on every push to `main`, on pull requests, and on manual runs. It runs on a macOS runner, the same way as above, with the patched SDK cached between runs. Each run uploads `JellyfinTV.frappliance.tar.gz` as an artifact; `tools/install.sh <apple-tv-ip> <dir>` installs an unpacked one.
+
+`.github/workflows/release.yml` makes a release. Push a version tag, and it builds `JellyfinTV_1.1.0.deb` and attaches it to a GitHub release; a suffix (`v1.1.0-beta1`) makes it a prerelease:
 
 ```
 git tag v1.1.0 && git push origin v1.1.0
 ```
+
+`packaging/build-deb.sh 1.1.0` builds the same package locally, into `out/`.
 
 ## Remote
 

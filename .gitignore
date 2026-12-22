@@ -14,3 +14,6 @@ JellyfinTV.appliance/
 
 # Downloaded builds unpacked for tools/install.sh
 dl/
+
+# packaging/build-deb.sh
+out/
