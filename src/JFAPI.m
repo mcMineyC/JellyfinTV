@@ -9,11 +9,7 @@
 
 #define JF_PREFS @"/var/mobile/Library/Preferences/org.jellyfin.atv3.plist"
 
-NSString *JFStr(id v) {
-    if ([v isKindOfClass:[NSString class]]) return v;
-    if ([v respondsToSelector:@selector(stringValue)]) return [v stringValue];
-    return @"";
-}
+NSString *JFStr(id v) { return FRKString(v); }
 
 NSString *JFErrorText(NSError *e) {
     if (!e) return @"Unknown error";
@@ -25,8 +21,8 @@ NSString *JFErrorText(NSError *e) {
 }
 
 @implementation JFAPI {
-    FRKHTTPClient *_http;         // framework/Net: JSON over HTTP
-    FRKSettings *_settings;       // framework/Storage: the global settings plist
+    FRKHTTPClient *_http;         // FRKit/Net: JSON over HTTP
+    FRKSettings *_settings;       // FRKit/Storage: the global settings plist
 }
 
 + (JFAPI *)shared {
@@ -236,17 +232,8 @@ static NSString *JFURL(NSString *base, NSString *path, NSDictionary *params) {
 // ---- item helpers ------------------------------------------------------------
 NSString *JFItemType(NSDictionary *item) { return JFStr(item[@"Type"]); }
 
-NSString *JFDuration(double s) {
-    long m = lround(s / 60.0);
-    if (m < 60) return [NSString stringWithFormat:@"%ldm", MAX(m, 1L)];
-    return [NSString stringWithFormat:@"%ldh %ldm", m / 60, m % 60];
-}
-
-NSString *JFClock(double s) {
-    long t = (long)MAX(0, s);
-    if (t >= 3600) return [NSString stringWithFormat:@"%ld:%02ld:%02ld", t / 3600, (t / 60) % 60, t % 60];
-    return [NSString stringWithFormat:@"%ld:%02ld", t / 60, t % 60];
-}
+NSString *JFDuration(double s) { return FRKDurationString(s); }
+NSString *JFClock(double s) { return FRKClockString(s); }
 
 static NSString *JFEpisodeCode(NSDictionary *item) {
     id s = item[@"ParentIndexNumber"], e = item[@"IndexNumber"];

@@ -47,122 +47,35 @@ JFScreen *JFScreenForItem(NSDictionary *item) {
 }
 
 // ---- now-playing bar ---------------------------------------------------------
-// Full-width strip at the top of Home: the music while it plays, otherwise the
+// FRKit's now-playing strip at the top of Home: the music while it plays, otherwise the
 // last video watched (kept across leaving the player and the app) to resume.
-@interface JFNowBar : UIView
+@interface JFNowBar : FRKNowBar
 @property (nonatomic, readonly) BOOL jfVideo;     // showing the last video, not music
++ (BOOL)jfHasContent;
 - (void)jfRefresh;
-- (void)setJfLit:(BOOL)lit animated:(BOOL)animated;
 @end
 
-@implementation JFNowBar {
-    UIImageView *_art;
-    UILabel *_kicker, *_title, *_sub, *_time, *_hint;
-    UIView *_track, *_fill;
-    NSString *_shownId;
-}
+@implementation JFNowBar
 
-+ (CGFloat)height { return JFP(116); }
 + (BOOL)jfHasContent { return [JFMusic shared].current != nil || JFLastVideo() != nil; }
 
-- (instancetype)initWithFrame:(CGRect)frame {
-    if ((self = [super initWithFrame:frame])) {
-        self.backgroundColor = JFColorCard;
-        self.layer.cornerRadius = JFP(6);
-        self.layer.borderColor = [UIColor whiteColor].CGColor;
-        self.clipsToBounds = YES;
-        _art = [[UIImageView alloc] init];
-        _art.contentMode = UIViewContentModeScaleAspectFill;
-        _art.clipsToBounds = YES;
-        _art.backgroundColor = JFColorBG;
-        _art.layer.cornerRadius = JFP(4);
-        [self addSubview:_art];
-        _kicker = JFLabel(JFBoldFont(14), JFColorAccent, 1);
-        [self addSubview:_kicker];
-        _title = JFLabel(JFFont(24), JFColorText, 1);
-        [self addSubview:_title];
-        _sub = JFLabel(JFFont(17), JFColorDim, 1);
-        [self addSubview:_sub];
-        _time = JFLabel(JFFont(18), JFColorText, 1);
-        _time.textAlignment = NSTextAlignmentRight;
-        [self addSubview:_time];
-        _hint = JFLabel(JFFont(15), JFColorDim, 1);
-        _hint.textAlignment = NSTextAlignmentRight;
-        _hint.hidden = YES;
-        [self addSubview:_hint];
-        _track = [[UIView alloc] init];
-        _track.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.18];
-        _track.layer.cornerRadius = JFP(2);
-        [self addSubview:_track];
-        _fill = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, JFP(4))];
-        _fill.backgroundColor = JFColorAccent;
-        _fill.layer.cornerRadius = JFP(2);
-        [_track addSubview:_fill];
-        [self jfLayoutFor:NO];
-        [self jfRefresh];
-    }
-    return self;
-}
-
-// Square album art for music, a 16:9 still for video; the text follows the art.
-- (void)jfLayoutFor:(BOOL)video {
-    _jfVideo = video;
-    CGFloat h = self.bounds.size.height, w = self.bounds.size.width, pad = JFP(12), as = h - 2 * pad;
-    CGFloat aw = video ? round(as * 16 / 9) : as;
-    _art.frame = CGRectMake(pad, pad, aw, as);
-    CGFloat x = pad + aw + JFP(20), rw = JFP(420), tw = w - x - rw - JFP(20);
-    _kicker.frame = CGRectMake(x, pad + JFP(2), tw, JFP(18));
-    _title.frame = CGRectMake(x, pad + JFP(22), tw, JFP(32));
-    _sub.frame = CGRectMake(x, pad + JFP(56), tw, JFP(22));
-    _time.frame = CGRectMake(w - rw - JFP(20), pad + JFP(14), rw, JFP(26));
-    _hint.frame = CGRectMake(w - rw - JFP(20), pad + JFP(50), rw, JFP(22));
-    _track.frame = CGRectMake(x, h - pad - JFP(6), w - x - JFP(20), JFP(4));
-}
-
 - (void)jfRefresh {
-    JFMusic *m = [JFMusic shared];
-    NSDictionary *cur = m.current, *video = cur ? nil : JFLastVideo();
-    if (!cur && !video) return;
-    NSDictionary *item = cur ?: video[@"item"];
-    NSString *iid = JFStr(item[@"Id"]);
-    if (!!video != _jfVideo || ![iid isEqualToString:_shownId]) {
-        _shownId = iid;
-        if (!!video != _jfVideo) [self jfLayoutFor:!!video];
-        _art.image = nil;
-        [JFImages load:JFImageURL(item, video ? JFTileThumb : JFTileSquare, _art.bounds.size.width) into:_art];
-        if (video) {
-            BOOL episode = [JFItemType(item) isEqualToString:@"Episode"];
-            _title.text = episode && item[@"SeriesName"] ? JFStr(item[@"SeriesName"]) : JFStr(item[@"Name"]);
-            _sub.text = episode ? JFItemSubtitle(item, JFTileThumb) : JFItemMeta(item);
-        } else {
-            _title.text = JFStr(item[@"Name"]);
-            NSString *artist = JFArtists(item), *album = JFStr(item[@"Album"]);
-            _sub.text = artist.length && album.length ? [NSString stringWithFormat:@"%@  ·  %@", artist, album] : artist.length ? artist : album;
-        }
-    }
-    double pos, dur;
-    if (video) {
-        pos = [video[@"position"] doubleValue];
-        dur = [video[@"duration"] doubleValue];
-        if (dur <= 0) dur = [item[@"RunTimeTicks"] doubleValue] / 1e7;
-        _kicker.text = @"CONTINUE WATCHING";
-        _hint.text = @"Select or Play/Pause: Resume";
-        _time.text = dur > 0 ? [NSString stringWithFormat:@"%@ left", JFClock(MAX(0, dur - pos))] : JFClock(pos);
-    } else {
-        pos = m.position; dur = m.duration;
-        NSString *state = m.loading ? @"LOADING" : m.paused ? @"PAUSED" : @"NOW PLAYING";
-        _hint.text = [NSString stringWithFormat:@"Select: Open      Play/Pause: %@      ◀\uFE0E ▶\uFE0E Skip", m.paused ? @"Play" : @"Pause"];
-        _kicker.text = [NSString stringWithFormat:@"%@   ·   %ld OF %lu", state, (long)m.index + 1, (unsigned long)m.queue.count];
-        _time.text = dur > 0 ? [NSString stringWithFormat:@"%@ / %@", JFClock(pos), JFClock(dur)] : JFClock(pos);
-    }
-    CGFloat tw = _track.bounds.size.width;
-    _fill.frame = CGRectMake(0, 0, dur > 0 ? tw * MAX(0, MIN(1, pos / dur)) : 0, _track.bounds.size.height);
-}
-
-- (void)setJfLit:(BOOL)lit animated:(BOOL)animated {
-    self.layer.borderWidth = lit ? JFP(3) : 0;
-    self.backgroundColor = lit ? JFRGB(0x30303a) : JFColorCard;
-    _hint.hidden = !lit;
+    _jfVideo = NO;
+    if ([self frkShowAudioQueue]) return;
+    NSDictionary *video = JFLastVideo();
+    if (!video) return;
+    _jfVideo = YES;
+    NSDictionary *item = video[@"item"];
+    BOOL episode = [JFItemType(item) isEqualToString:@"Episode"];
+    double pos = [video[@"position"] doubleValue], dur = [video[@"duration"] doubleValue];
+    if (dur <= 0) dur = [item[@"RunTimeTicks"] doubleValue] / 1e7;
+    CGFloat artW = round(([FRKNowBar frkHeight] - FRKP(24)) * 16 / 9);
+    [self frkSetArt:JFImageURL(item, FRKTileThumb, artW) wide:YES kicker:@"CONTINUE WATCHING"
+              title:episode && item[@"SeriesName"] ? JFStr(item[@"SeriesName"]) : JFStr(item[@"Name"])
+           subtitle:episode ? JFItemSubtitle(item, FRKTileThumb) : JFItemMeta(item)
+               time:dur > 0 ? [NSString stringWithFormat:@"%@ left", JFClock(MAX(0, dur - pos))] : JFClock(pos)
+               hint:@"Select or Play/Pause: Resume"
+           progress:dur > 0 ? pos / dur : 0];
 }
 
 @end
@@ -199,7 +112,7 @@ JFScreen *JFScreenForItem(NSDictionary *item) {
         if (h && key == FRKKeyUp && !isRepeat && !h->_bar.hidden) { h->_barFocus = YES; [h jfFocus:YES]; }
     };
     [self.jfRoot addSubview:_shelfView];
-    _bar = [[JFNowBar alloc] initWithFrame:CGRectMake(JFP(60), JFP(96), s.width - JFP(120), [JFNowBar height])];
+    _bar = [[JFNowBar alloc] initWithFrame:CGRectMake(JFP(60), JFP(96), s.width - JFP(120), [FRKNowBar frkHeight])];
     _bar.hidden = YES;
     [self.jfRoot addSubview:_bar];
 }
@@ -209,7 +122,7 @@ JFScreen *JFScreenForItem(NSDictionary *item) {
     BOOL on = [JFAPI shared].signedIn && [JFNowBar jfHasContent];
     if (on == !_bar.hidden) { if (on) [_bar jfRefresh]; return; }
     CGSize s = self.jfRoot.bounds.size;
-    CGFloat top = on ? JFP(96) + [JFNowBar height] + JFP(22) : JFP(96);
+    CGFloat top = on ? JFP(96) + [FRKNowBar frkHeight] + JFP(22) : JFP(96);
     _bar.hidden = !on;
     if (on) [_bar jfRefresh];
     else _barFocus = NO;
@@ -333,7 +246,7 @@ JFScreen *JFScreenForItem(NSDictionary *item) {
 }
 
 - (void)jfFocus:(BOOL)animated {
-    [_bar setJfLit:_barFocus && !_bar.hidden animated:animated];
+    [_bar setFrkLit:_barFocus && !_bar.hidden animated:animated];
     _shelfView.frkFocused = !_barFocus;
     [_shelfView frkRefocus:animated];
 }
@@ -382,12 +295,9 @@ JFScreen *JFScreenForItem(NSDictionary *item) {
         }
     }
     if (_barFocus && !_bar.hidden) {
-        JFMusic *m = [JFMusic shared];
+        if ([_bar frkAudioKey:key repeat:isRepeat]) return YES;      // Play/Pause, Left/Right
         switch (key) {
             case JFKeySelect: [self jfPush:[[JFNowPlaying alloc] initWithItems:nil index:0 shuffle:NO]]; return YES;
-            case JFKeyPlayPause: [m togglePause]; [_bar jfRefresh]; return YES;
-            case JFKeyLeft: if (!isRepeat) [m previous]; return YES;
-            case JFKeyRight: if (!isRepeat) [m next]; return YES;
             case JFKeyDown: if (_shelfView.frkSections.count) { _barFocus = NO; [self jfFocus:YES]; } return YES;
             default: return YES;
         }

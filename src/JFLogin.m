@@ -16,46 +16,33 @@ static void JFFinishAuth(JFScreen *from, id json, NSError *error) {
 }
 
 // ---- Quick Connect -----------------------------------------------------------
-@interface JFQuickConnect : JFScreen
-@end
-
-@implementation JFQuickConnect {
-    NSString *_secret;
-    NSTimer *_timer;
-    BOOL _checking;
+// Quick Connect: FRKCodeScreen shows the code; signing in finishes once another device approves it.
+static FRKScreen *JFQuickConnectScreen(void) {
+    FRKCodeScreen *qc = [[FRKCodeScreen alloc] init];
+    qc.frkTitle = @"Quick Connect";
+    qc.frkMessage = @"On a device that's already signed in, open\nJellyfin → your profile → Quick Connect and enter this code.";
+    __block NSString *secret = nil;
+    qc.frkOnStart = ^(FRKCodeScreen *screen, void (^show)(NSString *, NSString *)) {
+        [[JFAPI shared] POST:@"/QuickConnect/Initiate" params:nil body:nil done:^(id json, NSError *error) {
+            NSString *code = [json isKindOfClass:[NSDictionary class]] ? JFStr(json[@"Code"]) : @"";
+            secret = code.length ? JFStr(json[@"Secret"]) : nil;
+            show(code, [NSString stringWithFormat:@"Quick Connect isn't available on this server.\n%@", error ? JFErrorText(error) : @""]);
+        }];
+    };
+    qc.frkOnPoll = ^(FRKCodeScreen *screen, void (^done)(BOOL)) {
+        if (!secret.length) { done(NO); return; }
+        NSString *s = secret;
+        __weak FRKCodeScreen *weak = screen;
+        [[JFAPI shared] GET:@"/QuickConnect/Connect" params:@{@"secret": s} done:^(id json, NSError *error) {
+            FRKCodeScreen *me = weak;
+            if (![me frkAlive] || ![json isKindOfClass:[NSDictionary class]] || ![json[@"Authenticated"] boolValue]) { done(NO); return; }
+            done(YES);
+            [[JFAPI shared] POST:@"/Users/AuthenticateWithQuickConnect" params:nil body:@{@"Secret": s}
+                            done:^(id auth, NSError *err) { FRKCodeScreen *m2 = weak; if (m2) JFFinishAuth(m2, auth, err); }];
+        }];
+    };
+    return qc;
 }
-
-- (void)jfAppear:(BOOL)first {
-    [self jfNotice:@"Starting Quick Connect…"];
-    [[JFAPI shared] POST:@"/QuickConnect/Initiate" params:nil body:nil done:^(id json, NSError *error) {
-        if (![self jfAlive]) return;
-        NSString *code = [json isKindOfClass:[NSDictionary class]] ? JFStr(json[@"Code"]) : @"";
-        if (!code.length) {
-            [self jfNotice:[NSString stringWithFormat:@"Quick Connect isn't available on this server.\n%@", error ? JFErrorText(error) : @""]];
-            return;
-        }
-        self->_secret = JFStr(json[@"Secret"]);
-        [self jfNotice:[NSString stringWithFormat:
-            @"Quick Connect\n\n%@\n\nOn a device that's already signed in, open\nJellyfin → your profile → Quick Connect and enter this code.", code]];
-        self->_timer = [NSTimer scheduledTimerWithTimeInterval:3 target:self selector:@selector(jfPoll) userInfo:nil repeats:YES];
-    }];
-}
-
-- (void)jfDisappear:(BOOL)final { [_timer invalidate]; _timer = nil; }
-
-- (void)jfPoll {
-    if (_checking || !_secret.length) return;
-    _checking = YES;
-    [[JFAPI shared] GET:@"/QuickConnect/Connect" params:@{@"secret": _secret} done:^(id json, NSError *error) {
-        self->_checking = NO;
-        if (![self jfAlive] || ![json isKindOfClass:[NSDictionary class]] || ![json[@"Authenticated"] boolValue]) return;
-        [self->_timer invalidate]; self->_timer = nil;
-        [[JFAPI shared] POST:@"/Users/AuthenticateWithQuickConnect" params:nil body:@{@"Secret": self->_secret}
-                        done:^(id auth, NSError *err) { JFFinishAuth(self, auth, err); }];
-    }];
-}
-
-@end
 
 // ---- sign-in -----------------------------------------------------------------
 static void JFPasswordSignIn(JFScreen *from, NSString *user) {
@@ -78,7 +65,7 @@ JFScreen *JFSignInScreen(void) {
     m.jfFooter = api.baseURL;
     m.jfItemsBlock = ^NSArray *{
         NSMutableArray *items = [NSMutableArray array];
-        [items addObject:[JFMenuItem title:@"Quick Connect" value:@"no typing" action:^{ [menu jfPush:[[JFQuickConnect alloc] init]]; }]];
+        [items addObject:[JFMenuItem title:@"Quick Connect" value:@"no typing" action:^{ [menu jfPush:JFQuickConnectScreen()]; }]];
         for (NSDictionary *u in users) {
             NSString *name = JFStr(u[@"Name"]);
             BOOL needsPw = [u[@"HasPassword"] boolValue];

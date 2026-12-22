@@ -2,7 +2,7 @@
 // skip and message this Apple TV, as it can a web client.
 //
 // The server only delivers commands over its WebSocket (/socket), and iOS 8 has no
-// WebSocket API, so the connection is the toolkit's FRKWebSocketClient (framework/Net).
+// WebSocket API, so the connection is the toolkit's FRKWebSocketClient (FRKit/Net).
 // Jellyfin 12 refuses ?api_key= on /socket, so the token goes in the Authorization header,
 // which 10.x accepts too.
 

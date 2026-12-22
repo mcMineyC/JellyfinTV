@@ -1,4 +1,4 @@
-// Profile PIN: adapts the toolkit's PIN pad (framework/UI/FRKPinPad.m) to a JFAccount, plus the
+// Profile PIN: adapts the toolkit's PIN pad (FRKit/UI/FRKPinPad.m) to a JFAccount, plus the
 // screen where a PIN is set, changed or removed.
 
 #import "JF.h"

@@ -1,8 +1,8 @@
-// Transitional shim: the generic UI toolkit moved to framework/ (FRKit) and its names changed
+// Transitional shim: the generic UI toolkit moved to FRKit (now the FRKit/ submodule) and its names changed
 // from JF* / jf* to FRK* / frk*. This header maps the old names onto the new ones so the screens
 // that were not touched by the refactor (Home, Detail, Player, Music, ...) still compile.
 //
-// It is mechanical to remove: run tools/migrate-names.sh (see framework/docs/09-migration.md),
+// It is mechanical to remove: run tools/migrate-names.sh (see docs/frkit-migration.md),
 // then delete this file and the #import in JF.h.
 
 #import "FRKit.h"

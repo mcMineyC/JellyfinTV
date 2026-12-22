@@ -44,7 +44,7 @@ To update, repeat with a newer download. To remove the app: `make uninstall IP=<
 
 ### From source
 
-This needs a Mac with the Xcode Command Line Tools and `ldid` (`brew install ldid`). The Apple SDK isn't kept in the repository. `tools/setup-sdk.sh` downloads the iOS 9.3 SDK from [theos/sdks](https://github.com/theos/sdks) into `vendor/sdk`, and patches its stubs so the modern linker accepts them for armv7. That only has to be done once.
+This needs a Mac with the Xcode Command Line Tools and `ldid` (`brew install ldid`). The UI toolkit, [FRKit](https://github.com/mcMineyC/FRKit), is a submodule in `FRKit/`: clone with `--recursive`, or run `git submodule update --init FRKit` in an existing clone. The Apple SDK isn't kept in the repository. `tools/setup-sdk.sh` downloads the iOS 9.3 SDK from [theos/sdks](https://github.com/theos/sdks) into `vendor/sdk`, and patches its stubs so the modern linker accepts them for armv7. That only has to be done once.
 
 ```
 tools/setup-sdk.sh
@@ -54,7 +54,7 @@ make log IP=<apple-tv-ip>        # follow the app log
 make uninstall IP=<apple-tv-ip>
 ```
 
-`vendor/AppleTV-ExportPatch` is a submodule containing runtime header dumps of BackRow and the other Apple TV frameworks. It's reference material for `src/BackRow.h` and isn't needed to build (`git submodule update --init` fetches it).
+`vendor/AppleTV-ExportPatch` is a submodule containing runtime header dumps of BackRow and the other Apple TV frameworks. It's reference material for `src/BackRow.h` and isn't needed to build (`git submodule update --init vendor/AppleTV-ExportPatch` fetches it).
 
 ### Continuous builds
 

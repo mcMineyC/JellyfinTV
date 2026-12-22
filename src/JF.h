@@ -1,13 +1,13 @@
 #import <UIKit/UIKit.h>
 #import <AVFoundation/AVFoundation.h>
 #import <QuartzCore/QuartzCore.h>
-#import "FRKit.h"           // the reusable toolkit in framework/
+#import "FRKit.h"           // the reusable toolkit: the FRKit submodule
 #import "JFCompat.h"        // old JF* names for the toolkit (temporary, see JFCompat.h)
 
 #define JF_VERSION @"1.0.0"
 
 // Generic pieces (runtime, logging, metrics, screens, menus, keyboard, PIN pad, tiles, grids,
-// images, WebSocket, HTTP, settings storage, debug channel) live in framework/. What follows is
+// images, WebSocket, HTTP, settings storage, debug channel) live in FRKit/. What follows is
 // Jellyfin-specific.
 
 // ---- Jellyfin API ------------------------------------------------------------
@@ -122,53 +122,33 @@ NSURL *JFBackdropURL(NSDictionary *item);
 @end
 
 // Rows on the right, artwork + description of the focused row on the left.
-@interface JFList : JFScreen
+@interface JFList : FRKMediaListScreen
 - (instancetype)initWithParent:(NSDictionary *)parent;   // Series -> seasons, Season -> episodes
 @end
 
 // ---- music -------------------------------------------------------------------
-typedef NS_ENUM(NSInteger, JFRepeat) { JFRepeatOff, JFRepeatAll, JFRepeatOne };
-extern NSString *const JFMusicChanged;       // posted on track, queue or play-state changes
-
-// The music engine. It lives outside any screen so music keeps playing while
-// you browse; starting a video or leaving the app stops it.
-@interface JFMusic : NSObject
-+ (JFMusic *)shared;
-@property (nonatomic, readonly) NSArray *queue;
-@property (nonatomic, readonly) NSInteger index;
-@property (nonatomic, readonly) NSDictionary *current;   // nil when stopped
-@property (nonatomic, readonly) BOOL active, paused, loading;
-@property (nonatomic) BOOL shuffle;
-@property (nonatomic) JFRepeat repeat;
-@property (nonatomic, readonly) double position, duration;
-@property (nonatomic, readonly, copy) NSString *error;   // why playback last stopped, if it failed
-// index -1 with shuffle starts at a random track.
-- (void)play:(NSArray *)items index:(NSInteger)index shuffle:(BOOL)shuffle;
-- (void)togglePause;
-- (void)next;
-- (void)previous;
-- (void)jumpTo:(NSInteger)index;
-- (void)seekTo:(double)seconds;
-- (void)stop;
-@end
+// The music engine is FRKit's FRKAudioQueue (+shared), set up for Jellyfin in JFMusic.m: it keeps playing
+// while you browse; starting a video or leaving the app stops it. Its items are BaseItemDto dictionaries.
+@compatibility_alias JFMusic FRKAudioQueue;
+@compatibility_alias JFNowPlaying FRKNowPlaying;     // the Now Playing screen
+typedef FRKRepeat JFRepeat;
+#define JFRepeatOff FRKRepeatOff
+#define JFRepeatAll FRKRepeatAll
+#define JFRepeatOne FRKRepeatOne
+#define JFMusicChanged FRKAudioQueueChanged
 
 // Album or audio playlist: artwork on the left, Play / Shuffle and the tracks on the right.
-@interface JFTracks : JFScreen
+@interface JFTracks : FRKMediaListScreen
 - (instancetype)initWithParent:(NSDictionary *)parent;
-@end
-
-@interface JFNowPlaying : JFScreen
-// items nil: just show what's playing.
-- (instancetype)initWithItems:(NSArray *)items index:(NSInteger)index shuffle:(BOOL)shuffle;
 @end
 
 JFScreen *JFMusicLibraryScreen(NSDictionary *library);
 
-@interface JFDetail : JFScreen
+@interface JFDetail : FRKDetailScreen
 - (instancetype)initWithItem:(NSDictionary *)item;
 @end
 
-@interface JFPlayer : JFScreen
+@interface JFPlayer : FRKPlayer
 - (instancetype)initWithItem:(NSDictionary *)item startSeconds:(double)start
                   audioIndex:(NSNumber *)audio subtitleIndex:(NSNumber *)subtitle;
 @end
@@ -194,7 +174,7 @@ JFPlayer *JFActivePlayer(void);
 
 // ---- profiles UI -------------------------------------------------------------
 // "Who's watching?": the appliance's first screen.
-@interface JFProfiles : JFScreen
+@interface JFProfiles : FRKProfilePicker
 @end
 // Make the profile current and open its Home, from anywhere on the stack.
 void JFOpenProfile(JFScreen *from, JFAccount *account);
@@ -205,9 +185,9 @@ void JFExitApp(JFScreen *from);
 // Handles a Menu press on a screen that would otherwise leave the app: exits, or, when
 // "Prevent accidental exit" is on, shows a hint and stays.
 void JFMenuExit(JFScreen *from);
-// Drawn stand-in for an account without a picture: coloured square, initial.
-#define JFAvatarColorCount 12
-UIImage *JFAvatarImage(NSString *name, NSInteger color, CGSize px, CGFloat radius);
+// Drawn stand-in for an account without a picture (FRKit's FRKAvatarImage).
+#define JFAvatarColorCount FRKAvatarColorCount
+#define JFAvatarImage FRKAvatarImage
 
 // The toolkit's PIN pad takes a validate block; this category adapts it to a profile.
 @interface FRKPinPad (JFAccount)
