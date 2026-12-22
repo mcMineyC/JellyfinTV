@@ -11,7 +11,7 @@ It is an Objective-C `.frappliance` that runs inside the Apple TV's own UI proce
 - Playback uses AVPlayer, which decodes H.264 in hardware on the A5. The server is told exactly what the box can play: H.264 High@4.1 up to 1080p30 8-bit, AAC stereo or AC-3 5.1. Anything else (HEVC, AV1, 10-bit, HDR, DTS, TrueHD, MKV, image subtitles…) is remuxed or transcoded by the server into HLS.
 - The last video you watched stays in the now-playing bar on Home, at the position where you stopped, even after leaving the app. Its audio, subtitle and quality choices are kept. Select it to resume. It's replaced when you start another video or music, and removed when the video finishes or you sign out.
 - Playback features: resume, seeking (hold to accelerate), audio/subtitle/quality switching mid-stream, auto-play of the next episode, progress and watched state reported to the server, and the screensaver held off during playback.
-- Music: browse a music library by Albums, Artists, Genres or Playlists, or Shuffle All. Album and playlist pages have Play, Shuffle and Instant Mix. Now Playing has a queue with shuffle and repeat. Music keeps playing while you browse, and a now-playing bar is pinned under the header on Home while it does (press Up from the top row to reach it). Starting a video or leaving the app stops the music. MP3, AAC, ALAC and WAV stream as-is. FLAC, Opus, Vorbis and other formats are converted to AAC by the server.
+- Music: browse a music library by Albums, Artists, Genres or Playlists, or Shuffle All. Album and playlist pages have Play, Shuffle and Instant Mix. Now Playing has a queue with shuffle and repeat. Music keeps playing while you browse, and a now-playing bar is pinned under the header on Home while it does (press Up from the top row to reach it). Starting a video or leaving the app stops the music. Other apps built on FRKit (SendspinTV) can show and control what Jellyfin plays, and Now Playing here can show theirs: hold Play/Pause, then Sources. Sources play together unless you turn off **Play Several Sources at Once** there. MP3, AAC, ALAC and WAV stream as-is. FLAC, Opus, Vorbis and other formats are converted to AAC by the server.
 
 ## Install
 
@@ -84,7 +84,7 @@ git tag v1.1.0 && git push origin v1.1.0
 | Album / playlist | Select or Play/Pause | Play from the highlighted song |
 | Now Playing | Select or Play/Pause | Pause / resume |
 | Now Playing | Left / Right | Previous / next song. Hold to seek. |
-| Now Playing | Down, or hold Select | Queue, shuffle, repeat, stop |
+| Now Playing | Down, or hold Play/Pause | Sources (every app that is playing), open the app that plays, shuffle, repeat, stop, queue |
 | Now Playing | Menu | Back (the music keeps playing) |
 | Home, now-playing bar (music) | Select / Play/Pause / Left, Right | Open Now Playing / pause / previous, next song |
 | Home, now-playing bar (video) | Select or Play/Pause | Resume the last video where you left it |
