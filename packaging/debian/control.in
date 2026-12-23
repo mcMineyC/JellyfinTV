@@ -1,0 +1,11 @@
+Package: com.jellyfintv
+Name: JellyfinTV
+Version: @VERSION@
+Architecture: iphoneos-arm
+Section: Multimedia
+Priority: optional
+Maintainer: mcMineyC
+Depends: firmware (>= 8.0), firmware (<< 9.0)
+Installed-Size: @SIZE@
+Description: Jellyfin client for the Apple TV 3
+ Browse and play a Jellyfin server's movies, shows and music on a jailbroken Apple TV 3.
